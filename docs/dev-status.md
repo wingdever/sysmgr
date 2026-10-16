@@ -580,6 +580,10 @@ journalctl -u sysmgr-agent -f          # 助手日志
   systemd 544 单元文件 / 191 用户单元文件（已加载的单元 501 / 374）；**1366 包** / 17 孤儿 / 36 外部；**无防火墙、无快照**；
   桌面 niri（Wayland）。
 - 旧名 `pkgmgr` 已弃用；其内容全部迁入 `modules/packages/`。
+- **夜班产物（2026-10-17，分支 `night/2026-10-17`，基线 `main@65d76ab`）**：详见
+  `docs/night-shift-2026-10-17.md`。一句话：新增只读 `storage` 模块（+14 测试，137→151）+
+  文档漂移审计（7 份文档 + 2 处代码注释）+ 家目录勘探 + Python/CUDA 分层设计；
+  **运行中的服务整晚未重启**（新模块需 `systemctl --user restart sysmgr.service` 才生效）。
 - **Python / CUDA 分层的结论（2026-10-16 夜班，详见 [python-nvidia.md](python-nvidia.md)）**：
   驱动归 pacman（`nvidia-open-dkms 615.78.08`），**CUDA 运行时归 pip wheel**（本机**没有**系统
   CUDA toolkit、PATH 无 `nvcc`）—— 这不是将就，是"四个环境分别要 12.4/13.0/13.2 而系统级只能装一个"
