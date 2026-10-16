@@ -1,0 +1,16 @@
+[Unit]
+Description=sysmgr 特权执行器 socket（按需拉起 agent）
+Documentation=file:@PROJECT_ROOT@/docs/services.md
+PartOf=sysmgr-agent.service
+
+[Socket]
+# 监听 unix socket：权限由 systemd 保证 —— 只有 @OWNER@ 能连接。
+ListenStream=/run/sysmgr/agent.sock
+SocketMode=0600
+SocketUser=@OWNER@
+SocketGroup=@OWNER@
+DirectoryMode=0755
+Backlog=16
+
+[Install]
+WantedBy=sockets.target

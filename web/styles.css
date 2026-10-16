@@ -1,0 +1,371 @@
+:root {
+  --bg: #0f1115;
+  --panel: #171a21;
+  --panel-2: #1e222b;
+  --border: #2a2f3a;
+  --fg: #e6e8ee;
+  --muted: #8b93a7;
+  --accent: #4f9cf9;
+  --warn: #f0a132;
+  --error: #ef6b6b;
+  --ok: #4fbf7f;
+  /* 统一的左右内边距：顶栏 / 标签 / 主体 / 页脚共用，保证左边缘对齐。
+     设为 0 即可完全贴边。 */
+  --gutter: 20px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 14px/1.5 -apple-system, "Segoe UI", Roboto, "Noto Sans CJK SC",
+    "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
+/* 顶栏 ------------------------------------------------------------------- */
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px var(--gutter);
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.brand h1 {
+  font-size: 16px;
+  margin: 0;
+  letter-spacing: 0.5px;
+}
+
+.subtitle {
+  color: var(--muted);
+  font-size: 12px;
+  border-left: 1px solid var(--border);
+  padding-left: 10px;
+}
+
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 10px var(--accent);
+}
+
+.badge {
+  font-size: 12px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+
+/* 主导航（模块级） ------------------------------------------------------- */
+.tabs {
+  display: flex;
+  gap: 4px;
+  padding: 10px var(--gutter);
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+
+.tab {
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 6px 14px;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.tab:hover {
+  color: var(--fg);
+  background: var(--panel-2);
+}
+
+.tab.active {
+  color: var(--fg);
+  background: var(--panel-2);
+  border-color: var(--border);
+}
+
+/* 子导航（模块内） ------------------------------------------------------- */
+.subtabs {
+  display: flex;
+  gap: 6px;
+  margin: 4px 0 14px;
+  flex-wrap: wrap;
+}
+
+.subtab {
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 4px 12px;
+  cursor: pointer;
+  font-size: 12.5px;
+}
+
+.subtab:hover {
+  color: var(--fg);
+}
+
+.subtab.active {
+  color: var(--bg);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+/* 主体：铺满整宽（不再限制最大宽度、不再居中） ------------------------- */
+.panel {
+  padding: 20px var(--gutter) 32px;
+  width: 100%;
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 240px));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px;
+}
+
+.card-label {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.card-value {
+  font-size: 22px;
+  font-weight: 600;
+  margin: 6px 0 2px;
+  word-break: break-all;
+}
+
+.card-hint {
+  font-size: 11px;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.error {
+  color: var(--error);
+}
+
+.alert {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 8px;
+  padding: 10px 14px;
+  margin: 12px 0;
+}
+
+.alert.warn {
+  border-left-color: var(--warn);
+}
+
+/* 表格 ------------------------------------------------------------------- */
+.grid {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.grid th,
+.grid td {
+  text-align: left;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  vertical-align: top;
+}
+
+.grid th {
+  background: var(--panel-2);
+  color: var(--muted);
+  font-weight: 500;
+  position: sticky;
+  top: 0;
+}
+
+.grid tr:last-child td {
+  border-bottom: none;
+}
+
+.table-host {
+  margin-top: 12px;
+  max-height: 65vh;
+  overflow: auto;
+  border-radius: 10px;
+}
+
+.filter {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--fg);
+  outline: none;
+}
+
+.filter:focus {
+  border-color: var(--accent);
+}
+
+h2 {
+  font-size: 15px;
+  margin: 20px 0 8px;
+}
+
+/* 工具栏（过滤 + 开关）——通用的设计原语，多个模块可复用 --------------- */
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 4px 0 12px;
+  flex-wrap: wrap;
+}
+
+.toolbar .filter {
+  flex: 1 1 240px;
+  width: auto;
+}
+
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* 通用组件：按钮 / 对话框 / 表单字段（多个模块复用） --------------------- */
+.btn {
+  background: var(--panel-2);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 5px 10px;
+  cursor: pointer;
+  font-size: 12.5px;
+  font-family: inherit;
+}
+
+.btn:hover {
+  border-color: var(--accent);
+}
+
+.btn.small {
+  padding: 4px 9px;
+}
+
+.btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #06121f;
+  font-weight: 600;
+}
+
+.btn.danger:hover {
+  border-color: var(--error);
+  color: var(--error);
+}
+
+.row-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.hidden {
+  display: none;
+}
+
+.editor {
+  background: var(--panel);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 18px;
+  width: min(460px, 92vw);
+}
+
+.editor::backdrop {
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.editor h3 {
+  margin: 0 0 12px;
+  font-size: 15px;
+}
+
+.field {
+  display: block;
+  margin-bottom: 10px;
+}
+
+.field > span {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+
+.dlg-input {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--fg);
+  outline: none;
+  font: inherit;
+  resize: vertical;
+}
+
+.dlg-input:focus {
+  border-color: var(--accent);
+}
+
+.dlg-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.foot {
+  padding: 12px var(--gutter);
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+}

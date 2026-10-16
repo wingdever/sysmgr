@@ -1,0 +1,17 @@
+# 依赖与构建产物
+node_modules/
+
+# 运行时产物
+dist/
+*.log
+.cache/
+
+# 本地数据库（若把 SYSMGR_DB 指向项目目录）
+*.db
+*.db-wal
+*.db-shm
+
+# 编辑器 / 系统
+.DS_Store
+.idea/
+*.swp

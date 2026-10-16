@@ -1,0 +1,23 @@
+import { createRegistry } from "./core/registry.ts";
+import { packagesModule } from "./modules/packages/index.ts";
+import { projectsModule } from "./modules/projects/index.ts";
+import { portsModule } from "./modules/ports/index.ts";
+import { appsModule } from "./modules/apps/index.ts";
+import { desktopsModule } from "./modules/desktops/index.ts";
+import { servicesModule } from "./modules/services/index.ts";
+import { unmanagedModule } from "./modules/unmanaged/index.ts";
+
+/**
+ * 组合根（composition root）：在此装配 core 与所有模块。
+ * 新增模块只需 import 后加入下面的数组（core 无需改动）。
+ */
+export const registry = createRegistry([
+  packagesModule,
+  servicesModule,
+  projectsModule,
+  portsModule,
+  appsModule,
+  desktopsModule,
+  unmanagedModule,
+  // 未来: storageModule, networkModule, journalModule, ...
+]);

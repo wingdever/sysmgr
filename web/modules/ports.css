@@ -1,0 +1,71 @@
+/* ports 模块专属样式（由 /modules/ports.js 通过 loadStyle 动态加载）。
+   共享的设计原语（.toolbar / .toggle / .grid / .cards / 变量）来自 styles.css。 */
+
+/* 对外暴露的行：左侧警示条 + 淡背景 */
+.grid tbody tr.row-exposed td:first-child {
+  box-shadow: inset 3px 0 0 var(--warn);
+}
+
+.grid tbody tr.row-exposed td {
+  background: rgba(240, 161, 50, 0.06);
+}
+
+.col-port {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+/* 用途列：已登记=结论；未登记=灰色建议 */
+.purpose-name {
+  font-weight: 600;
+}
+
+.purpose-name.suggest {
+  color: var(--muted);
+  font-weight: 500;
+  font-style: italic;
+}
+
+.purpose-desc {
+  font-size: 12px;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 进程 / 项目列 */
+.proc > div:first-child {
+  font-weight: 500;
+}
+
+.proc .muted {
+  font-size: 12px;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 状态徽标 */
+.badge-status {
+  font-size: 11.5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.badge-status.s-matched {
+  color: var(--ok);
+  border-color: rgba(79, 191, 127, 0.5);
+}
+
+.badge-status.s-unclaimed {
+  color: var(--warn);
+  border-color: rgba(240, 161, 50, 0.5);
+}
+
+.badge-status.s-idle {
+  color: var(--muted);
+}

@@ -1,0 +1,48 @@
+[Unit]
+Description=sysmgr · 系统管理 Web 控制台（只读）
+Documentation=file:%h/Projects/sysmgr/docs/architecture.md
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/Projects/sysmgr
+# Node 26 原生执行 TypeScript；如路径不同请按 `command -v node` 调整
+ExecStart=/usr/bin/node %h/Projects/sysmgr/src/index.ts
+
+# 仅监听回环（与 core/server.ts 的 Host 白名单一致）
+Environment=SYSMGR_HOST=127.0.0.1
+Environment=SYSMGR_PORT=5180
+# 数据库默认在 ~/.local/share/sysmgr/sysmgr.db（见 docs/database.md）
+
+Restart=on-failure
+RestartSec=2
+
+# ---------------------------------------------------------------------------
+# 安全加固（用户级服务；本应用只读，故尽量收紧）
+#
+# ⚠️ 不要添加任何“挂载命名空间类”加固：
+#     PrivateTmp / PrivateMounts / ProtectSystem / ProtectHome /
+#     ReadWritePaths / ProtectKernelTunables / ProtectKernelModules /
+#     ProtectControlGroups
+#   它们会让本进程读不到命名空间之外进程的 /proc/<pid>/fd，使 `ss -p`
+#   丢失进程归属，**直接废掉 ports 模块**（“这个端口属于哪个项目”）。
+#   详见 docs/security.md 的“端口归属 vs 挂载命名空间”。
+#
+# 以下为非挂载类加固，已实测与 ports 模块兼容。
+# ---------------------------------------------------------------------------
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallFilter=@system-service
+# 新建文件默认仅属主可读写（数据库含用户注解，不必给他人读）
+UMask=0077
+
+# 不要启用 MemoryDenyWriteExecute：Node/V8 的 JIT 需要可写可执行内存。
+# 不要设置 CapabilityBoundingSet=（实测会让 ss 无法枚举套接字；
+# 且用户服务本就不持有 capability，收益为零）。
+
+[Install]
+WantedBy=default.target

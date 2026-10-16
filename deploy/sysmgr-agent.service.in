@@ -1,0 +1,29 @@
+[Unit]
+Description=sysmgr 特权执行器（root，按需唤醒）
+Documentation=file:@PROJECT_ROOT@/docs/services.md
+Requires=sysmgr-agent.socket
+After=sysmgr-agent.socket
+
+[Service]
+Type=simple
+# Node 26 原生执行 TypeScript
+ExecStart=@NODE@ @PROJECT_ROOT@/src/helper/agent.ts
+
+Environment=SYSMGR_AGENT_SOCKET=/run/sysmgr/agent.sock
+# 空闲 5 分钟后自行退出（下次连接由 socket 单元再拉起）——特权进程平时不驻留
+Environment=SYSMGR_AGENT_IDLE_MS=300000
+
+Restart=on-failure
+RestartSec=2
+# 单次请求的兜底时长（systemctl 用 --no-block，正常瞬间返回）
+TimeoutStopSec=10
+
+# ---------------------------------------------------------------------------
+# 加固：**只做与挂载命名空间无关的项**。
+# 本项目统一不引入 PrivateTmp/ProtectSystem/ProtectHome/ProtectKernel* 等
+# 挂载命名空间类加固（见 deploy/sysmgr.service 顶部说明）：它们会改变进程看到的
+# 文件系统视图，让 `ss -p`、`/proc/<pid>` 之类的系统观察失真。
+# 助手以 root 运行 systemctl，需要与 systemd 一致的系统视图，故保持默认。
+# 访问控制由 socket 权限（0600 + @OWNER@）承担，见 docs/services.md。
+# ---------------------------------------------------------------------------
+NoNewPrivileges=yes
