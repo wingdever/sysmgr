@@ -6,6 +6,7 @@ import { appsModule } from "./modules/apps/index.ts";
 import { desktopsModule } from "./modules/desktops/index.ts";
 import { servicesModule } from "./modules/services/index.ts";
 import { unmanagedModule } from "./modules/unmanaged/index.ts";
+import { storageModule } from "./modules/storage/index.ts";
 
 /**
  * 组合根（composition root）：在此装配 core 与所有模块。
@@ -19,5 +20,6 @@ export const registry = createRegistry([
   appsModule,
   desktopsModule,
   unmanagedModule,
-  // 未来: storageModule, networkModule, journalModule, ...
+  storageModule,
+  // 未来: networkModule, journalModule, ...
 ]);

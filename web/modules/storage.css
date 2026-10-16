@@ -1,0 +1,126 @@
+/* storage 模块专属样式（磁盘 / 分区 / 挂载 / 目录占用）。
+   通用原语（.btn/.grid/.toolbar/.cards/.alert/.muted/.mono 等）在 styles.css；
+   本模块**自带全部专用类**，不依赖别的模块的样式表。 */
+
+.st-note {
+  font-size: 12px;
+  line-height: 1.6;
+  margin: 6px 0 10px;
+}
+
+/* 设备树缩进：用 pre 保留空格 --------------------------------------------- */
+.st-indent {
+  white-space: pre;
+}
+
+.st-disk {
+  font-weight: 600;
+}
+
+/* 「未挂载」标记与高亮行 ------------------------------------------------- */
+.st-chip {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px dashed var(--warn);
+  color: var(--warn);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.st-unmounted td {
+  background: rgba(240, 161, 50, 0.07);
+}
+
+.st-pseudo td {
+  color: var(--muted);
+}
+
+/* 用量条 ----------------------------------------------------------------- */
+.st-bar-cell {
+  min-width: 130px;
+}
+
+.st-bar {
+  position: relative;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.st-bar-fill {
+  height: 100%;
+  background: var(--ok);
+}
+
+.st-bar-fill.warn {
+  background: var(--warn);
+}
+
+.st-bar-fill.bad {
+  background: var(--error);
+}
+
+.st-bar-text {
+  display: inline-block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* 目录占用 --------------------------------------------------------------- */
+.st-usage .toolbar {
+  align-items: center;
+}
+
+.st-input {
+  flex: 1 1 320px;
+  min-width: 240px;
+  background: var(--panel-2);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 13px;
+  font-family: ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo, monospace;
+}
+
+.st-shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.st-btn-mini {
+  padding: 2px 9px;
+  font-size: 12px;
+}
+
+.st-usage-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 10px 0 8px;
+}
+
+.st-kind {
+  color: var(--accent);
+}
+
+.st-row-dir .mono {
+  color: var(--accent);
+}
+
+.st-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--muted);
+}

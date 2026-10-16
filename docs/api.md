@@ -832,3 +832,88 @@ systemd 单元清单（**实时**，不落库）。`scope=all`（默认）时合
 清除该路径的记录（结论 / 备注 / 归属一起清），返回 `{ "deleted": true }`。
 
 - **不做存在性校验**（`path` 仍需绝对、无 `..`）：给"目录已经被我删了、只剩记录"的收尾用。
+
+---
+
+# storage（磁盘 / 分区 / 挂载 / 目录占用）
+
+只读模块，**无表、无写操作、无特权**。三个来源：`lsblk`（含**未挂载**的分区）、
+`findmnt`（挂载点用量）、`du`（目录占用，**按需**）。详见 [storage.md](storage.md)。
+
+## GET /api/storage/disks
+
+块设备树（照 `lsblk` 的原样嵌套）+ 汇总数字。**未挂载的分区就在这里** ——
+`df` 看不见它们，这是本模块存在的头号理由。
+
+```json
+{
+  "devices": [
+    { "name": "nvme0n1", "path": "/dev/nvme0n1", "type": "disk", "parent": null,
+      "sizeBytes": 2000398934016, "fsType": null, "label": null, "partLabel": null,
+      "uuid": null, "mountpoints": [], "model": "BC901 NVMe SK hynix 2048GB",
+      "transport": "nvme", "rotational": false, "removable": false,
+      "children": [
+        { "name": "nvme0n1p2", "path": "/dev/nvme0n1p2", "type": "part",
+          "parent": "/dev/nvme0n1", "sizeBytes": 303431213056, "fsType": "ext4",
+          "partLabel": "data", "mountpoints": [], "children": [] }
+      ] }
+  ],
+  "stats": { "disks": 2, "partitions": 12, "unmountedCount": 9,
+             "unmountedBytes": 1871196454912, "totalDiskBytes": 3024608477184 }
+}
+```
+
+- `mountpoints`：空数组 = **未挂载**；`["[SWAP]"]` = 交换区（在用）。
+- `unmountedBytes` **不等于**"可用空间"：它把其它操作系统的分区（ntfs）也算在内。
+  界面会按文件系统拆开展示；**代码不做判断**（见 storage.md §5）。
+- 判定规则：`part` 未挂载即算；`disk` 只有**没有分区**时才算；`swap` / `loop` / `rom` 不算。
+
+## GET /api/storage/mounts
+
+挂载点 + 用量。
+
+```json
+{
+  "items": [
+    { "target": "/", "source": "/dev/nvme0n1p6", "fsType": "ext4",
+      "options": "rw,relatime", "readOnly": false, "pseudo": false,
+      "totalBytes": 472304377856, "usedBytes": 403438878720,
+      "freeBytes": 47622299648, "usedPercent": 89.44 }
+  ],
+  "real": 2, "pseudo": 25
+}
+```
+
+- `usedPercent` 采用与 `df`（以及 `GET /api/host` 的 `disk`）**一致**的口径：
+  `used / (used + 可用)`，把 ext4 保留块排除在外。
+  ⚠️ **不是** `findmnt` 自带的 `USE%`（那个按 `size` 算，本机 85% vs 90%）。
+- `pseudo`：伪文件系统（`proc` / `sysfs` / `tmpfs` / `cgroup2` …）。本机 27 个挂载点里
+  25 个是伪的，界面默认折叠。
+
+## GET /api/storage/usage?path=<绝对路径>[&limit=100]
+
+某个目录的**一层**占用。**慢**（本机 `~` 冷跑 ~27s、热跑 ~7s），**同一时刻只允许一次**。
+
+```json
+{
+  "path": "/home/wing/models",
+  "totalBytes": 9731018752,
+  "entries": [
+    { "name": "huggingface", "path": "/home/wing/models/huggingface",
+      "bytes": 5501341696, "isDir": true },
+    { "name": "raw", "path": "/home/wing/models/raw", "bytes": 3285487616, "isDir": true }
+  ],
+  "truncated": false, "partial": false,
+  "note": "不跨文件系统：挂载在下面的其它分区不计入"
+}
+```
+
+- `limit` 夹在 **5..500**（默认 100），按占用降序截断并置 `truncated`。
+- `path` 必须**绝对、无 `..`、存在、且是目录**：否则 `400`；不存在 `404`。
+- 只统计**一层**：子目录里的文件不会单独出现。
+- **不跨文件系统**（`du -x`）：统计 `/` 时不会掉进挂载在下面的分区。每次都在 `note` 里说明。
+- **超时（60s）不是失败**：`du` 边跑边输出，此时返回**已完成的部分**并置
+  `partial: true`（界面提示"数字只是下限"）。缺合计行时用一层子项相加当合计
+  （一层子项互不重叠，相加**就是**合计，不是估算）。
+- 已有一次在跑时再次请求 → **`409`**。
+

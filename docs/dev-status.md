@@ -14,7 +14,8 @@
 - 当前阶段：**Phase 1 只读已完成**；**Phase 2 写操作已开始**（services 启停 / 本地登记）
 - 现有模块：**`packages`**（包管理，含依赖图）、**`projects`**（项目）、**`ports`**（端口）、
   **`apps`**（应用聚合视图）、**`desktops`**（.desktop 文件观察）、
-  **`services`**（systemd 单元：观察 + 启停）、**`unmanaged`**（pacman 之外的软件）
+  **`services`**（systemd 单元：观察 + 启停）、**`unmanaged`**（pacman 之外的软件）、
+  **`storage`**（磁盘 / 分区 / 挂载 / 目录占用，全只读、无表）
 - 持久化：**SQLite（Node 内置 `node:sqlite`，零依赖）**；只存领域数据（当前 **schemaVersion 4**）
 - **范围约束（2026-10-16）**：⛔ **暂不做安全/鉴权/保密类功能，假设无恶意攻击。**
   专注功能与数据。详见"关键决策记录"第 10 条。
@@ -344,6 +345,33 @@
       - **合计**：`/` **92% → 90%**（386G → 376G 已用，可用 35G → **45G**）。
         反向操作需要把这 4.79G 复制回独立 inode（不是一键，但也不是不可逆）。
 
+23. **storage 模块：磁盘 / 分区 / 挂载 / 目录占用（2026-10-16 夜班）**：新模块，**全只读、无表、无特权**。
+    - **为什么必须存在**：`df` / `findmnt` 都**只看得见已挂载的文件系统**，未挂载的分区在它们眼里
+      **一个字都没有**。本机 `nvme0n1` 上就有 **3 个空着的 ext4 分区（788.8 GiB）**，全靠 `lsblk` 才现形。
+    - **它不做什么**：不猜磁盘健康度（SMART 要 root，且本机没装 `smartctl`）——**猜出来的数字比没有更坏**；
+      不分区、不挂载（全只读，一个 `POST` 都没有）；**不落库**（没有任何"推不出来的用户知识"）。
+    - **口径统一（踩过的坑）**：`findmnt` 自带 `USE%`，按 `used/size` 算；`df` 按 `used/(used+可用)` 算，
+      差的就是 ext4 保留块。本机同一个 `/`：`df` **90%** vs `findmnt` **85%**。
+      → 弃用 `USE%`，**自己按 df 口径重算**，与首页概览同一个数。
+    - **未挂载分区只上报、不判断**：`stats.unmountedBytes` 本机 **1.87 TB**，但里面 **953 GiB 是 Windows 的 ntfs**
+      —— 读成"有 1.87 TB 可用"就错得离谱。所以界面**按文件系统拆开摆事实**（ntfs 4 / ext4 3 / vfat 1 / 无 1），
+      "哪块能动"留给人。
+    - **`du` 的参数各有理由**：`-x`（不跨文件系统）、`-a -d1`（一层之内文件和子目录都给，避免漏掉孤零大文件）、
+      `-0`（路径含空格也不切错）、`--`（形如 `-foo` 的路径不被当选项）、`-B1`（字节，避免 `GiB`/`GB` 打架）。
+      **超时不是失败**：`du` 边跑边输出，60s 被杀时返回**已完成的部分**并标 `partial`（界面写明"数字只是下限"）；
+      缺合计行时用一层子项相加当合计（一层子项互不重叠，**相加就是合计**）。
+      **同一时刻只允许一次 `du`**（大目录几十秒，双开会把 I/O 叠成一坨）→ `409`。
+    - **没改 `core/`**：三个命令的路径在**模块内**读环境变量（`SYSMGR_LSBLK` / `SYSMGR_FINDMNT` / `SYSMGR_DU`），
+      成本是配置入口不统一，收益是**保住"加模块只改 `src/app.ts`"这条不变量**。
+      若将来**第二个**模块也要自带外部命令，那时再一起收进 core。
+    - 测试：`tests/storage.test.ts` **14 个**（总数 137 → **151**）。新增接口 `GET /api/storage/{disks,mounts,usage}`。
+    - 同轮产出**一页家目录勘探**（`docs/storage-audit-2026-10-16.md`）：家目录 **285.2 GiB**，
+      占 `/` 已用（376 GiB）的约 **76%**；前十名里**六个是工具/运行时的数据与缓存**
+      （`Steam 34.0G`、`.gradle 14.8G`、`.config 10.6G`、`.cache 25.6G`、`.espressif 8.9G`、`.android 6.9G`）。
+    - ⚠️ **一条通用教训**：`du` 的硬链接去重**按单次调用**算 —— 同一个 inode 在**同一次**调用里只算一次，
+      分**两次**调用则各算一次。实测 `~/Projects` + `~/Software`：一次调用得 75G，分两次得 78G（**差 3 GiB**）。
+      **不要把两次单独测出来的目录大小相加**；`storage` 的一层统计是**单次调用**，内部自洽。
+
 ## 文件结构（现状）
 
 ```
@@ -355,19 +383,21 @@
 │   └── dedupe-hardlink.mjs        内容相同即硬链接（默认 dry-run，--apply 才动手）
 ├── docs/
 │   ├── architecture.md            分层、模块契约、数据流、新增模块步骤、路线图
-│   ├── api.md                     Core + packages + services + projects + ports + apps + desktops + unmanaged 的 API 规范
+│   ├── api.md                     Core + packages + services + projects + ports + apps + desktops + unmanaged + storage 的 API 规范
 │   ├── database.md                SQLite：存什么/表原型/schema/迁移
 │   ├── ports.md                   端口登记：证据/结论分离、三态对账、推断
 │   ├── apps.md                    应用聚合：主体 × 界面面、Exec 解析、归并、v1 零存储
 │   ├── desktops.md                desktop 文件观察：原样清单、状态归类、原始内容
 │   ├── services.md                systemd 单元：数据来源、写操作两条路径、特权助手
 │   ├── unmanaged.md               pacman 之外的软件：白名单扫描、归类、只落判断
+│   ├── storage.md                 磁盘/分区/挂载/目录占用：三条命令、df 口径、为什么无表
+│   ├── storage-audit-2026-10-16.md 家目录存储勘探（一次性快照 + 提案）
 │   ├── security.md                权限模型、特权执行器（已实现）、威胁面
 │   ├── night-shift-2026-10-17.md  夜班报告：自托管一夜做了什么（一次性文档）
 │   └── dev-status.md              本文件
 ├── src/
 │   ├── index.ts                   入口 → 打开库 + 迁移 + startServer({registry, db})
-│   ├── app.ts                     组合根：createRegistry([packages, services, projects, ports, apps, desktops, unmanaged])
+│   ├── app.ts                     组合根：createRegistry([packages, services, projects, ports, apps, desktops, unmanaged, storage])
 │   ├── core/
 │   │   ├── config.ts  types.ts  router.ts  routes.ts  registry.ts
 │   │   ├── context.ts（AppContext = registry + db）
@@ -389,8 +419,9 @@
 │   │   │         desktop.ts（枚举 .desktop + 解析 Exec）}
 │   │   ├── desktops/{index.ts, routes.ts, model.ts（状态归类/组装）, types.ts}
 │   │   │            —— .desktop 文件观察（复用 apps/desktop.ts，无表）
-│   │   └── unmanaged/{index.ts, routes.ts, scan.ts（白名单扫描/归类）, model.ts（证据推导/归类）,
-│   │                   store.ts（稀疏判断表仓储）, types.ts}
+│   │   ├── unmanaged/{index.ts, routes.ts, scan.ts（白名单扫描/归类）, model.ts（证据推导/归类）,
+│   │   │              store.ts（稀疏判断表仓储）, types.ts}
+│   │   └── storage/{index.ts, routes.ts, model.ts（lsblk/findmnt/du 解析；无表）, types.ts}
 │   └── helper/{README.md, actions.ts（动作白名单+argv）, agent.ts（root socket 服务）}
 ├── web/
 │   ├── index.html  app.js（导航+视图动态 import） lib.js（api/apiSend/el/…） styles.css
@@ -398,11 +429,12 @@
 │                 services.js, services.css,
 │                 projects.js, projects.css, ports.js, ports.css,
 │                 apps.js, apps.css, desktops.js, desktops.css,
-│                 unmanaged.js, unmanaged.css}
+│                 unmanaged.js, unmanaged.css,
+│                 storage.js, storage.css}
 ├── tests/{core.test.ts, db.test.ts, fs.test.ts, packages.test.ts, packages-graph.test.ts,
 │          services.test.ts, helper-agent.test.ts（助手端到端）,
 │          ports.test.ts, ports-registry.test.ts, projects.test.ts, apps.test.ts, desktops.test.ts,
-│          unmanaged.test.ts}
+│          unmanaged.test.ts, storage.test.ts}
 └── deploy/{sysmgr.service（用户级）, sysmgr-agent.socket.in, sysmgr-agent.service.in,
             install-agent.sh（root 助手安装）}
 ```
@@ -423,6 +455,8 @@ desktops：`GET /api/desktops`（.desktop 原样清单 + 状态/原因）· `GET
 unmanaged：`GET /api/unmanaged/inventory`（实时扫描+归类）· `GET /api/unmanaged/item?path=…[&size=1]` ·
 `POST /api/unmanaged/verdict`（保留/待清理/撤销）· `POST /api/unmanaged/associate`（用途/归属）·
 `POST /api/unmanaged/register-project`（登记为项目）· `DELETE /api/unmanaged/record?path=…`
+storage：`GET /api/storage/disks`（**含 df 看不见的未挂载分区**）· `GET /api/storage/mounts`（用量，df 口径）·
+`GET /api/storage/usage?path=…[&limit=]`（一层目录占用，**慢**、同一时刻一次、超时给部分结果）
 
 > 服务器按 **`(method, path)` 分发**：读用 GET，写用 POST/DELETE。
 > 写操作分两类：**改本机 SQLite**（projects/ports/apps/unmanaged 的登记，无需特权）；
@@ -494,6 +528,13 @@ journalctl -u sysmgr-agent -f          # 助手日志
   `GET inventory|item` + `POST verdict|associate|register-project` + `DELETE record`；
   前端卡片/筛选/搜索/详情对话框（**大小按需**）+「登记为项目」。
   **sysmgr 不替你删文件**（`cleanup` 只是记录）。详见决策 20 与 `docs/unmanaged.md`。
+- [x] **storage 模块（磁盘 / 分区 / 挂载 / 目录占用，2026-10-16 夜班）**：全只读、**无表、无特权**。
+  `lsblk`（**含 `df` 看不见的未挂载分区**）+ `findmnt`（用量按 **df 口径**重算，不用它自带的 `USE%`）
+  + `du`（目录占用：**按需**、只一层、**不跨文件系统**、超时给**部分结果**、同一时刻**只允许一次**）。
+  `GET /api/storage/{disks,mounts,usage}`；首页概览贡献「根分区」「未挂载分区」两张卡片。
+  **没碰 `core/`**（三个命令路径在模块内读 `SYSMGR_LSBLK`/`SYSMGR_FINDMNT`/`SYSMGR_DU`，
+  以保住"加模块只改 `src/app.ts`"这条不变量）。详见决策 23 与 `docs/storage.md`。
+  同轮产出一页实际勘探：[`docs/storage-audit-2026-10-16.md`](storage-audit-2026-10-16.md)。
 - [ ] 端到端体验打磨：本地开浏览器实际点一遍（登记/编辑/删除、过滤、建议采纳、项目关联、
       应用指派、依赖图、**服务启停**、**未托管软件**）。
 - [ ] 可选：`unmanaged` 的 `~/Projects`、`~/Codes` 等位置**不**入白名单（那里归 `projects`）；
@@ -508,7 +549,7 @@ journalctl -u sysmgr-agent -f          # 助手日志
 - [x] `pnpm install` 后过一遍 `tsc --noEmit`（已通过，0 错误）。
 - [x] `git init`（**2026-10-16 夜班执行**）：`main` 存开工前基线，后续改动走
       `night/2026-10-17` 分支，一条一提交。见 `docs/night-shift-2026-10-17.md`。
-- [ ] Phase 3：新增更多只读模块（storage / network / journal / hardware —— 按痛点排序）。
+- [ ] Phase 3：新增更多只读模块（storage ✅ 已完成 / network / journal / hardware —— 按痛点排序）。
 - [ ] （远期，非当前）web 终端：能力大，届时再评估。
 
 ## 关联上下文

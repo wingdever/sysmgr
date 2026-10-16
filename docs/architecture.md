@@ -189,6 +189,9 @@ pacman / du / journalctl …（只读）
   现场归类成 `unmanaged` / `pacman` / `project` / `toolchain` / `linkfarm` / `venv`，
   只把推不出来的三样（结论 / 用途 / 归属）落进一张稀疏挂靠表。
   **sysmgr 不替你删文件**（详见 [unmanaged.md](unmanaged.md)）。
+- `storage`：**磁盘 / 分区 / 挂载 / 目录占用**——`lsblk`（**含 `df` 看不见的未挂载分区**）
+  + `findmnt`（用量，按 `df` 口径算）+ `du`（目录占用，**按需**、只一层、不跨文件系统）。
+  **全只读、无表、无特权**；不猜磁盘健康度（详见 [storage.md](storage.md)）。
 - 不引入 root，可安全常驻。
 
 > 术语澄清：端口登记写的是**本机 SQLite**（无需 root），属于"自己的领域数据"；
@@ -209,6 +212,7 @@ pacman / du / journalctl …（只读）
 > 不只是安全。详见 `dev-status.md` 决策 10。
 
 ### Phase 3 · 更多模块
-- `storage`（磁盘/分区/挂载/SMART）、`network`（接口/端口/防火墙）、
+- `storage`（**已完成**：磁盘/分区/挂载/目录占用，全只读；**不做** SMART——那要 root）、
+  `network`（接口/端口/防火墙）、
   `journal`（日志）、`hardware`（温度/风扇）——按**这台机器真实的痛点**排序。
 - 是否提供 **web 终端**：威力大、**留到最后**再评估（安全类措施当前不在范围内）。

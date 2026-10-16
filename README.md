@@ -8,7 +8,9 @@ Arch Linux 的 **系统管理 Web 控制台**：核心（core）+ 插件式功�
 > 模块：`packages`（包管理 + 依赖图）、`services`（systemd 单元：状态/定时器/启动耗时/
 > 日志，**含启停**）、`projects`（项目 + 端口归属 + 目录导入）、`ports`（端口 + 用途登记）、
 > `apps`（应用聚合视图：desktop 启动项 + 带端口的项目，可指派归属）、
-> `desktops`（.desktop 文件观察：全部条目 + 为何未进应用）。
+> `desktops`（.desktop 文件观察：全部条目 + 为何未进应用）、
+> `unmanaged`（pacman 之外的软件）、
+> `storage`（磁盘 / 分区 / **未挂载分区** / 挂载点 / 目录占用）。
 
 ## 快速开始
 
@@ -68,6 +70,7 @@ modules/       功能模块（插件）
   apps/        应用聚合视图（desktop + 端口；仅一张挂靠表，单向依赖 ports）
   desktops/    .desktop 文件观察（全部条目 + 为何未进应用；无表，复用 apps 证据层）
   unmanaged/   pacman 之外的软件（白名单有界扫描；只落"保留/待清理/用途/归属"四样）
+  storage/     磁盘/分区/挂载/目录占用（全只读；含 df 看不见的**未挂载分区**；无表）
 helper/        特权执行器（root；unix socket + 白名单动作，socket 激活、空闲退出）
 web/           前端外壳 + 各模块视图（/modules/<id>.js，自带 <id>.css）
 ```
@@ -122,16 +125,18 @@ sysmgr/
 │   │   │   └── index.ts / routes.ts / model.ts / types.ts / desktop.ts / store.ts
 │   │   ├── desktops/         模块：.desktop 文件观察（无表，复用 apps/desktop.ts）
 │   │   │   └── index.ts / routes.ts / model.ts / types.ts
-│   │   └── unmanaged/        模块：pacman 之外的软件（白名单有界扫描 + 稀疏判断表）
-│   │       └── index.ts / routes.ts / scan.ts（扫描/归类）/ model.ts / store.ts / types.ts
+│   │   ├── unmanaged/        模块：pacman 之外的软件（白名单有界扫描 + 稀疏判断表）
+│   │   │   └── index.ts / routes.ts / scan.ts（扫描/归类）/ model.ts / store.ts / types.ts
+│   │   └── storage/          模块：磁盘/分区/挂载/目录占用（全只读，无表）
+│   │       └── index.ts / routes.ts / model.ts（lsblk/findmnt/du 解析）/ types.ts
 │   └── helper/               特权执行器（root）：actions.ts（白名单）+ agent.ts（socket 服务）
 ├── web/
 │   ├── index.html            外壳
 │   ├── app.js                导航 + 模块视图动态加载
 │   ├── lib.js                前端共享工具（api/apiSend/el/loadStyle…）
 │   ├── styles.css            共享设计原语
-│   └── modules/              各模块视图（overview/…/services/apps/desktops/unmanaged，含各自 .css）
-├── tests/                    node:test（core + db + packages(+graph) + services + helper(端到端) + ports + projects + apps + desktops + unmanaged）
+│   └── modules/              各模块视图（overview/…/services/apps/desktops/unmanaged/storage，含各自 .css）
+├── tests/                    node:test（core + db + packages(+graph) + services + helper(端到端) + ports + projects + apps + desktops + unmanaged + storage）
 ├── deploy/                   sysmgr.service（用户级）+ sysmgr-agent.{socket,service}.in + install-agent.sh
 ├── tools/                    运维小工具（不进运行时）：dedupe-hardlink.mjs（内容相同即硬链接，默认 dry-run）
 └── docs/
@@ -143,6 +148,8 @@ sysmgr/
     ├── desktops.md           desktop 文件观察：原样清单、状态归类、原始内容
     ├── services.md           systemd 单元：数据来源、写操作两条路径、特权助手
     ├── unmanaged.md          pacman 之外的软件：白名单扫描、归类、只落判断
+    ├── storage.md            磁盘/分区/挂载/目录占用：三条命令、口径、为什么无表
+    ├── storage-audit-2026-10-16.md  家目录存储勘探（一次性快照 + 提案）
     ├── security.md           权限模型、特权执行器、威胁面
     └── dev-status.md         对话文档（跨会话上下文）
 ```
@@ -157,6 +164,8 @@ sysmgr/
 - desktop 文件观察（.desktop 原样清单）：[docs/desktops.md](docs/desktops.md)
 - systemd 单元与特权助手：[docs/services.md](docs/services.md)
 - pacman 之外的软件（未托管）：[docs/unmanaged.md](docs/unmanaged.md)
+- 磁盘与存储（含未挂载分区、目录占用）：[docs/storage.md](docs/storage.md)
+- 家目录存储勘探（一次性快照 + 提案）：[docs/storage-audit-2026-10-16.md](docs/storage-audit-2026-10-16.md)
 - 安全与权限模型：[docs/security.md](docs/security.md)
 - 项目状态 / 对话文档：[docs/dev-status.md](docs/dev-status.md)
 
@@ -166,7 +175,8 @@ sysmgr/
   `desktops` + `unmanaged` + SQLite 持久化地基。
 - **Phase 2（进行中）** 写操作：`services` 已接入（user 范围免 root 直接执行；
   system 范围经 root 特权助手）。其余特权动作（`packages.*`、`ports.kill`）仍只是声明。
-- **Phase 3** 更多模块：`storage`、`network`、`journal`、`hardware`…按痛点排序。
+- **Phase 3（已开始）** 更多模块：`storage` **已完成**（全只读）；
+  `network`、`journal`、`hardware`…按痛点排序。
 
 > ⛔ **范围约束**：暂不实现安全/鉴权/保密类功能（CSRF、会话、审计等），按"无恶意攻击"假设推进。
 > 但**权限分层照做**——Web 服务绝不 root、提权收敛到独立助手。
