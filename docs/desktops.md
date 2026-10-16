@@ -9,12 +9,15 @@
 （desktop / 端口）join 之后的成品。为了得到一个干净的"软件清单"，它**会丢掉**
 一部分 `.desktop` 条目：
 
-| 被丢掉的 | 原因 |
-|---|---|
-| `NoDisplay=true` | 不进菜单的辅助项（文件处理器、面板、wine 关联等）——本机约 98 个 |
-| `Type≠Application` | 如 `Type=Link`，不是可启动的应用 |
-| `Hidden=true` | 声明为"已删除" |
-| 缺 `Exec=` / `Name=` | 无法启动 |
+| 被丢掉的 | 原因 | 本机实测（194 个文件） |
+|---|---|---|
+| `NoDisplay=true` | 不进菜单的辅助项（文件处理器、面板、wine 关联等） | **98** |
+| `Type≠Application` | 如 `Type=Link`，不是可启动的应用 | 0 |
+| `Hidden=true` | 声明为"已删除" | 0 |
+| 缺 `Exec=` / `Name=` | 无法启动 | 1（`invalid`） |
+
+> 后三类在**本机一个都没有** —— 表里列出它们是为了说明"为什么可能丢"，
+> 不代表这台机器上真的发生了。真实分布看 `GET /api/desktops` 的 `stats`。
 
 **desktops 模块回答的是另一个问题**：*"系统里到底有哪些 .desktop 文件？为什么某个
 没出现在应用页？"* —— 它是观察窗口，不是清单。因此：
@@ -27,7 +30,7 @@
 
 `.desktop` 文件是**系统状态**（真源是文件系统），因此全部**实时读取、不建表**，
 与 `packages` / `ports` / `apps` 一致（见 [database.md](database.md) §1）。
-一次扫描约 194 个文件，实测 ~96ms，与 `GET /api/apps` 同量级。
+一次扫描约 194 个文件，实测 ~85ms，与 `GET /api/apps` 同量级。
 
 唯一的持久化仍只有 apps 拥有的那张稀疏挂靠表 `desktop(path → project_id)`——那是
 "用户知识"，不属于本模块的观察内容。

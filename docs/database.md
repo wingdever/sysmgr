@@ -116,7 +116,7 @@ unmanaged(id PK, path UNIQUE, verdict CHECK(verdict IN ('keep','cleanup')), note
 - 迁移文件里**只放 DDL**。连接级 PRAGMA（WAL / foreign_keys…）在 `core/db.ts`
   打开连接时设置——它们不能在事务内执行。
 
-新增一次迁移：新建 `002_xxx.sql`，重启即自动应用；已应用版本会被跳过（幂等）。
+新增一次迁移：新建 `005_xxx.sql`，重启即自动应用；已应用版本会被跳过（幂等）。
 
 ---
 

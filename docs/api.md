@@ -56,9 +56,9 @@
   "uptimeSec": 107406.49,
   "disk": {
     "totalBytes": 472304377856,
-    "usedBytes": 417662107648,
-    "freeBytes": 33399070720,
-    "usedPercent": 92.6
+    "usedBytes": 403435134976,
+    "freeBytes": 47626043392,
+    "usedPercent": 89.4
   }
 }
 ```
@@ -73,9 +73,9 @@
 {
   "host": { "hostname": "wing", "...": "..." },
   "modules": [
-    { "label": "已安装包", "value": 1383 },
-    { "label": "孤儿包", "value": 35, "hint": "pacman -Qdtq" },
-    { "label": "外部包", "value": 54, "hint": "通常来自 AUR" },
+    { "label": "已安装包", "value": 1366 },
+    { "label": "孤儿包", "value": 17, "hint": "pacman -Qdtq" },
+    { "label": "外部包", "value": 36, "hint": "通常来自 AUR" },
     { "label": "pacman 缓存", "value": "5.5 GiB" }
   ]
 }
@@ -254,11 +254,11 @@ GET /api/packages/graph?name=glibc&direction=rdeps&depth=1&excludeRoot=1&limit=1
 
 ```json
 {
-  "total": 1383,
-  "edges": 7312,
+  "total": 1366,
+  "edges": 7313,
   "unresolved": 0,
-  "noRdeps": 247,
-  "topRdeps": [{ "name": "glibc", "version": "2.44-1", "rdeps": 905 }],
+  "noRdeps": 230,
+  "topRdeps": [{ "name": "glibc", "version": "2.44+r50+g1848099f063e-1", "rdeps": 905 }],
   "backbone": { "limit": 60, "nodes": [], "edges": [] }
 }
 ```
@@ -267,7 +267,7 @@ GET /api/packages/graph?name=glibc&direction=rdeps&depth=1&excludeRoot=1&limit=1
 - `backbone`：被依赖最多的 `limit` 个包，以及它们**相互之间**的依赖边。
 
 **数据来源与成本**：`pacman -Qi`（**不带参数 = 全部已安装**）一次给出每个包的
-`Depends On` / `Provides` / `Version`，实测 1383 个包约 `0.19s`，故**实时计算、不落库**。
+`Depends On` / `Provides` / `Version`，实测 1366 个包约 `0.19s`，故**实时计算、不落库**。
 依赖 token 不全是包名，需两轮归位：① 版本约束（`binutils>=2.28` → `binutils`）；
 ② 虚拟提供 / soname（`awk`、`libreadline.so=8-64` → 由 `Provides` 映射回真实包）。
 两轮都归位不了的计入 `unresolved`（如实上报，绝不伪造节点）；自环（自己的 soname）丢弃。
@@ -353,7 +353,7 @@ GET /api/packages/graph?name=glibc&direction=rdeps&depth=1&excludeRoot=1&limit=1
       "peer": "0.0.0.0:*",
       "scope": "any",
       "processes": [
-        { "name": "darkhttpd", "pid": 404303, "fd": 14, "user": "wing", "cwd": "/home/wing/Software/webpage" }
+        { "name": "darkhttpd", "pid": 404303, "fd": 14, "user": "wing", "cwd": "/home/wing/Projects/webpage" }
       ]
     }
   ]

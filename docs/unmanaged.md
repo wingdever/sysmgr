@@ -46,7 +46,9 @@
   `/opt/google`←`google-chrome`、`/opt/QQ`←`linuxqq`、`/opt/flutter`←`flutter-bin`、
   `/opt/android-sdk`←`android-platform`、`/opt/comfyui`←`comfyui`、`/opt/bytedance`←`feishu-bin`…
   只有 `/opt/JLink_Linux_V966_x86_64` 与 `/opt/weflow` 是**真·无主**。
-- `~/Software` 下 15 项，**没有一项归 pacman**，但混着三种东西：
+- `~/Software` 下 **14 个目录**（外加一份 `README.md`，顶层文件不会被扫成候选；
+  旧版这里写"15 项"，是把 `README.md` 和目录混着数了），**没有一项归 pacman**，
+  但混着三种东西：
   自装软件（`VSCode-linux-x64`、`Godot`、`AssetStudioModCLI_net9_linux64`）、
   **用户自己的源码**（`deepseek-harness`、`scrawler`、`llm`）、
   游戏与兼容层（`Games`、`PVZ`、`wine`、`XunLei`）；其中 `bin` 是入口目录（`linkfarm`）。
@@ -169,19 +171,24 @@ CREATE TABLE unmanaged (
 `sniffDir()` 会给出 `looksLikeSource`，命中标记（`.git`、`package.json`、`tsconfig.json`、
 `go.mod`、`Cargo.toml`、`pyproject.toml`、`README.md`+…）。
 
-**实测 recall 很低**：白名单扫到的"你自己的源码目录"共 5 个，只认出 2 个
-（`~/Projects` 不在扫描范围内，所以本仓库自己不在其中）：
+**实测（2026-10-16 重测，57 个候选）**：`looksLikeSource=true` 的有 **7 个** ——
+3 个是未托管候选，另 4 个已被 pacman 归位（`android-studio`、`comfyui`、`flutter`、
+`waydroid-script`）。后者无害：**归类顺序里 pacman 在前，启发式根本轮不到它们**。
 
-| 目录 | 判定 | 原因 |
+未托管那一侧的账（`~/Projects` 不在扫描范围内，本仓库自己不在其中）：
+
+| 目录 | 启发式 | 实际是什么 |
 |---|---|---|
-| `~/Software/deepseek-harness` | ✅ | `package.json` + `tsconfig.json` + `README.md` |
-| `~/Software/webpage` | ✅ | `index.html` + `readme.md` |
-| `~/Software/llm` | ❌ | 三个子目录（`harness` `llama-cpp` `vllm`），没有任何标记 |
-| `~/Software/scrawler` | ❌ | 只有 `main.py` |
-| `~/Software/ai-harness` | ❌ | **空目录**（0 项） |
+| `~/Software/deepseek-harness` | ✅ 命中 | `package.json` + `tsconfig.json` + `README.md` —— 确实是源码 |
+| `~/Software/Dell-G15-5530-fan-controller` | ✅ 命中 | `.git` + `README.md` —— 确实是源码（2026-10-16 从 `~/Service` 搬来） |
+| `~/flutter-sdk` | ⚠️ 命中（**误报**） | 自带 `.git` 的**上游**检出 —— 作者不是你 |
+| `~/Software/llm` | ❌ 漏报 | 三个子目录（`harness` `llama-cpp` `vllm`），没有任何标记 |
+| `~/Software/scrawler` | ❌ 漏报 | 只有 `main.py` |
+| `~/Software/ai-harness` | ❌ 漏报 | **空目录**（0 项） |
 
-反向也会误报：`~/flutter-sdk` 自带 `.git` → 被标成"疑似源码"（它**确实是** git 检出，
-只不过作者不是你）。同类误报还有被 pacman 拥有的 `android-studio`、`comfyui`、`flutter`。
+一句话账：**命中 2 个真的、误报 1 个、漏报 3 个** —— recall 低，precision 也不高。
+（旧版这里写的是"共 5 个只认出 2 个"，且把已搬走的 `~/Software/webpage` 算在里面；
+`webpage` 现在归 `~/Projects`，已不在候选里。）
 
 所以：**启发式只用来排序和提示**，`登记为项目`按钮对**所有目录候选**都开放。
 "这是你的项目"这件事，只有你知道。
@@ -221,7 +228,7 @@ unmanaged ──→ projects 读项目目录用于归类；写 project 表用于
 
 ## 10. 本机实测现状（2026-10-16）
 
-扫描耗时 **~110ms**（含 `pacman -Qo` 批量归属）。**57** 个候选（白名单加入 `~/Service` 之后）：
+扫描耗时 **~100ms**（含 `pacman -Qo` 批量归属）。**57** 个候选（白名单加入 `~/Service` 之后）：
 
 | `kind` | 数量 | 说明 |
 |---|---|---|
@@ -229,7 +236,7 @@ unmanaged ──→ projects 读项目目录用于归类；写 project 表用于
 | `pacman` | 17 | 全是 `/opt` 下的 AUR 包（`android-studio` `flutter-bin` `comfyui` `linuxqq` …） |
 | `toolchain` | 9 | `~/.local/bin` 里的 npm / pipx / uv 入口 |
 | `linkfarm` | 1 | `~/Software/bin`（3 个符号链接的入口目录） |
-| `venv` | **0** | 本机没有"根的直接子项就是一个 venv"的情形。这条规则是给 `~/Service` 上的**护栏**：它的两个条目都是**含有** venv 的目录（打「含虚拟环境」标记），不是 venv 本身 |
+| `venv` | **0** | 本机没有"根的直接子项就是一个 venv"的情形。这条规则是给 `~/Service` 上的**护栏**：它的两个条目都是**含有** venv 的目录（打「含虚拟环境」标记），不是 venv 本身。全机 `containsVenv=true` 共 **3** 个：`~/Service/{funasr,faster-whisper}` 与 `/opt/comfyui`（后者是 pacman 包，标记只是信息） |
 | `project` | **0** | 本仓库自己已从 `~/Software` 搬到 `~/Projects`，而 `~/Projects` **不在白名单里** —— 按设计，项目归 `projects` 模块，`unmanaged` 不该伸手进去 |
 
 > 最后一行是这条边界的**活证据**：把 sysmgr 搬进 `~/Projects` 之后，它立刻从候选清单里
@@ -240,7 +247,7 @@ unmanaged ──→ projects 读项目目录用于归类；写 project 表用于
 `Godot`、`flutter-sdk`、`Android`、`Games`、`PVZ`、`wine`、`XunLei`、
 `~/Downloads` 里两个 AppImage（`ZCode-3.14.3`、`BaoFlashBrowser-1.1.1`）、
 `codebase-memory-mcp`（271 MB 单文件二进制）、`hermes` …
-以及 `~/Service` 的两个：`funasr`（6.0G）、`faster-whisper`（436M）——
+以及 `~/Service` 的两个：`funasr`（5.9G）、`faster-whisper`（436M）——
 都是"目录里含有 venv"的形态（`FunASR/.git` + `.venv`、`fwenv` + `test.py`）。
 
 **57 个候选里只有 1 个在运行**：`/opt/QQ`（归类 `pacman`）—— 也就是说
@@ -257,7 +264,8 @@ unmanaged ──→ projects 读项目目录用于归类；写 project 表用于
 - **弱**：源码启发式 recall 低（§7），游戏 / wine 目录无法归类（一律 `unmanaged`，
   靠人判断）。
 - **未做**：`flatpak` / `pipx` / `npm` 的**自己的清单**（`flatpak list` 等）——
-  本机各只有 1 个（`net.winegame.qaxbrowser.flash`、`huggingface-hub`），
+  本机量很小（flatpak 1 个：`net.winegame.qaxbrowser.flash`；pipx 1 个：
+  `huggingface-hub`；npm 全局 3 个：`agent-browser` / `electron-fix` / `js-beautify`），
   当前靠 `~/.local/bin` 的链接目标反推，够用；等数量上来了再说。
 - **未做**：`~/Projects`、`~/Codes` 等**项目**位置的白名单（那里应当归 `projects` 模块，
   不是未托管软件）。

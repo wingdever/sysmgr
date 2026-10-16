@@ -41,7 +41,8 @@ qq.desktop（属于 linuxqq）──▶ Exec=linuxqq ──▶ /opt/QQ/qq
 
 "QQ ↔ linuxqq" **能被推导**，不必存；存了反而会随包升级/改名**漂移**。
 
-实测：`pacman -Qo` 支持**一次传多个文件**，本机 **176 个 desktop 全解析 63ms**。
+实测：`pacman -Qo` 支持**一次传多个文件**，本机 **194 个 desktop 全解析 ~70ms**
+（其中 174 个能查到所属包，20 个无主）。
 所以"归属"每次现推即可，**不镜像**。
 
 ## 3. 三个角色 + 一条铁律
@@ -64,7 +65,7 @@ qq.desktop（属于 linuxqq）──▶ Exec=linuxqq ──▶ /opt/QQ/qq
   `$XDG_DATA_DIRS` 下的 `applications`（默认 `/usr/local/share`、`/usr/share`；
   本机还含 flatpak 的 `exports/share/applications`）。同名条目**用户级覆盖系统级**。
   - `Type` 必须是 `Application`；`Hidden=true`（"已删除"）**丢弃**。
-  - `NoDisplay=true`（有 desktop 但**不进菜单**，多为文件处理器/控制面板，本机 98/193）
+  - `NoDisplay=true`（有 desktop 但**不进菜单**，多为文件处理器/控制面板，本机 98/194）
     **默认不列**，`GET /api/apps?hidden=1` 才附带。
 - **Web / 服务**：**有监听端口的项目**（sysmgr 自己就是：浏览器界面 + `tcp/5180`）。
 

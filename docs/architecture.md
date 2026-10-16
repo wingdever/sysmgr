@@ -120,7 +120,7 @@ pacman / du / journalctl …（只读）
 | HTTP | `node:http`（内置） | 零运行时依赖 |
 | 持久化 | `node:sqlite`（内置） | SQLite，**零依赖**；只存 sysmgr 的领域数据（见 [database.md](database.md)） |
 | 路由 | 自建轻量模板匹配 | `core/router.ts`，支持 `:param` |
-| 前端 | 原生 ES Module + 模块化视图 | 与 `webpage` 风格一致；`web/modules/<id>.js` 即插件式前端 |
+| 前端 | 原生 ES Module + 模块化视图 | 与 `~/Projects/webpage` 风格一致；`web/modules/<id>.js` 即插件式前端 |
 | 类型检查 | `tsc --noEmit` | 只检查，不产出 JS |
 | 测试 | `node:test`（内置） | 零依赖；覆盖纯函数与注册表 |
 
@@ -186,7 +186,7 @@ pacman / du / journalctl …（只读）
   `NoDisplay` / 非 `Application` / 无效条目），说明**为何没进应用**，并支持查看原始
   文件内容。全部实时读取、不落库（详见 [desktops.md](desktops.md)）。
 - `unmanaged`：**pacman 之外的软件**——白名单 + 有界的实时扫描（只列一层，绝不递归全盘），
-  现场归类成 `unmanaged` / `pacman` / `project` / `toolchain` / `linkfarm`，
+  现场归类成 `unmanaged` / `pacman` / `project` / `toolchain` / `linkfarm` / `venv`，
   只把推不出来的三样（结论 / 用途 / 归属）落进一张稀疏挂靠表。
   **sysmgr 不替你删文件**（详见 [unmanaged.md](unmanaged.md)）。
 - 不引入 root，可安全常驻。

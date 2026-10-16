@@ -6,7 +6,7 @@ import { parseKeyValues } from "./model.ts";
 // 包依赖图（有向图：A → B 表示「A 依赖 B」）。
 //
 // 证据：`pacman -Qi`（**无参数 = 全部已安装**）一次给出每个包的
-// Depends On / Provides / Version。实测 1383 个包 ~0.19s，故实时计算、**不落库**。
+// Depends On / Provides / Version。实测 1366 个包 ~0.19s，故实时计算、**不落库**。
 //
 // 依赖 token 不全是包名，必须两轮归位：
 //   1. 版本约束：`binutils>=2.28` / `alsa-lib=1.2.16.1` → 去掉约束即包名；
