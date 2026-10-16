@@ -150,6 +150,7 @@ sysmgr/
     ├── unmanaged.md          pacman 之外的软件：白名单扫描、归类、只落判断
     ├── storage.md            磁盘/分区/挂载/目录占用：三条命令、口径、为什么无表
     ├── storage-audit-2026-10-16.md  家目录存储勘探（一次性快照 + 提案）
+    ├── python-nvidia.md      Python / CUDA 分层设计：为什么 CUDA 走 pip wheel、去重天花板在哪
     ├── security.md           权限模型、特权执行器、威胁面
     └── dev-status.md         对话文档（跨会话上下文）
 ```
@@ -166,6 +167,7 @@ sysmgr/
 - pacman 之外的软件（未托管）：[docs/unmanaged.md](docs/unmanaged.md)
 - 磁盘与存储（含未挂载分区、目录占用）：[docs/storage.md](docs/storage.md)
 - 家目录存储勘探（一次性快照 + 提案）：[docs/storage-audit-2026-10-16.md](docs/storage-audit-2026-10-16.md)
+- Python / CUDA 分层设计（为什么 CUDA 走 pip wheel）：[docs/python-nvidia.md](docs/python-nvidia.md)
 - 安全与权限模型：[docs/security.md](docs/security.md)
 - 项目状态 / 对话文档：[docs/dev-status.md](docs/dev-status.md)
 

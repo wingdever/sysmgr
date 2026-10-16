@@ -392,6 +392,7 @@
 │   ├── unmanaged.md               pacman 之外的软件：白名单扫描、归类、只落判断
 │   ├── storage.md                 磁盘/分区/挂载/目录占用：三条命令、df 口径、为什么无表
 │   ├── storage-audit-2026-10-16.md 家目录存储勘探（一次性快照 + 提案）
+│   ├── python-nvidia.md           Python / CUDA 分层设计（驱动走 pacman、CUDA 走 pip wheel）
 │   ├── security.md                权限模型、特权执行器（已实现）、威胁面
 │   ├── night-shift-2026-10-17.md  夜班报告：自托管一夜做了什么（一次性文档）
 │   └── dev-status.md              本文件
@@ -579,3 +580,14 @@ journalctl -u sysmgr-agent -f          # 助手日志
   systemd 544 单元文件 / 191 用户单元文件（已加载的单元 501 / 374）；**1366 包** / 17 孤儿 / 36 外部；**无防火墙、无快照**；
   桌面 niri（Wayland）。
 - 旧名 `pkgmgr` 已弃用；其内容全部迁入 `modules/packages/`。
+- **Python / CUDA 分层的结论（2026-10-16 夜班，详见 [python-nvidia.md](python-nvidia.md)）**：
+  驱动归 pacman（`nvidia-open-dkms 615.78.08`），**CUDA 运行时归 pip wheel**（本机**没有**系统
+  CUDA toolkit、PATH 无 `nvcc`）—— 这不是将就，是"四个环境分别要 12.4/13.0/13.2 而系统级只能装一个"
+  挤出来的唯一形状。**去重天花板由"torch+CUDA 组合是否一致"决定**：`asr`(cu130) 与 `vllm`(cu130)
+  的 nvidia wheel 版本号一字不差 → 4.79 GiB 就是它俩；`minimind`(cu132) 与 `funasr`(cu124)
+  **一个字节都共享不了**。想在省空间上再走一步，**只有"统一版本组合"这一条路**（提案 A，需逐个验证兼容性）。
+- **两个统一口径的教训（2026-10-16 夜班）**：
+  ① 磁盘用量**只认 df 口径**（`used/(used+可用)`）—— `findmnt` 自带的 `USE%` 按 `size` 算，
+     本机同一个 `/` 报 85% vs df 的 90%，差的是 ext4 保留块（已写进 storage 模块与 `docs/storage.md`）；
+  ② `du` 的**硬链接去重按单次调用**算 —— 两次单独测出来的目录大小**不能相加**
+     （实测 `~/Projects`+`~/Software`：一次调用 75G，分两次 78G，差 3 GiB）。
