@@ -3,7 +3,10 @@
 // 数据源：/api/processes/list（一次拿全量，前端排序 / 筛选 / 组树）
 //         /api/processes/item?pid=…（按需取单进程详情）
 //
-// 三种看法切换：列表（排序 + 筛选）、进程树（父子关系）、单进程详情（点行展开）。
+// 布局：**左列表 / 右详情**（master–detail）。两栏各自内部滚动，整屏不跳动——
+// 点一个进程，详情就地出现在右边，不需要滚到页面底部。
+// 左侧可在「列表」（排序 + 筛选）与「进程树」（父子关系）之间切换。
+//
 // 通用原语（.btn/.toolbar/.grid/.cards/.alert/.muted）来自 /styles.css；
 // 本模块专用类自带在 /modules/processes.css。
 import { api, el, clear, cards, bytesToHuman, loadStyle, setStatus } from "/lib.js";
@@ -29,8 +32,9 @@ function stateChip(state, label) {
 
 /** 一行显示命令，过长交给 CSS 省略号。 */
 function commandCell(item) {
-  const span = el("span", { class: "pr-cmd mono", text: item.command, title: item.command });
-  return el("td", {}, [span]);
+  return el("td", {}, [
+    el("span", { class: "pr-cmd mono", text: item.command, title: item.command }),
+  ]);
 }
 
 function pctCell(value, level) {
@@ -148,14 +152,9 @@ function treeNode(item, children, keep, depth, onPick, selectedPid) {
       el("span", { class: "muted mono", text: String(item.pid) }),
       stateChip(item.state, item.stateLabel),
       el("span", { class: "pr-tree-cmd muted mono", text: item.command, title: item.command }),
-      el("span", { class: "pr-tree-meta muted", text: `${item.cpuPercent.toFixed(1)}% · ${bytesToHuman(item.rssBytes)}` }),
-      el("button", {
-        class: "btn pr-btn-mini",
-        text: "详情",
-        onclick: (event) => {
-          event.stopPropagation();
-          onPick(item.pid);
-        },
+      el("span", {
+        class: "pr-tree-meta muted",
+        text: `${item.cpuPercent.toFixed(1)}% · ${bytesToHuman(item.rssBytes)}`,
       }),
     ],
   );
@@ -186,18 +185,14 @@ function treeView(items, onPick, selectedPid, matches) {
 }
 
 // ---------------------------------------------------------------------------
-// 单进程详情
+// 单进程详情（右栏）
 // ---------------------------------------------------------------------------
 
 function relatedRow(item, onPick) {
   return el("div", { class: "pr-related-row" }, [
-    el("button", {
-      class: "pr-link mono",
-      text: `${item.pid}`,
-      onclick: () => onPick(item.pid),
-    }),
+    el("button", { class: "pr-link mono", text: `${item.pid}`, onclick: () => onPick(item.pid) }),
     el("span", { class: "pr-related-name", text: item.name }),
-    el("span", { class: "muted mono pr-related-cmd", text: item.command, title: item.command }),
+    el("span", { class: "pr-related-cmd muted mono", text: item.command, title: item.command }),
   ]);
 }
 
@@ -217,16 +212,17 @@ function detailCard(detail, onPick, onClose) {
 
   return el("div", { class: "pr-detail" }, [
     el("div", { class: "pr-detail-head" }, [
-      el("h3", { text: `进程 ${item.pid} · ${item.name}` }),
+      el("h3", { class: "pr-detail-title", text: item.name }),
+      el("span", { class: "pr-detail-pid mono muted", text: `PID ${item.pid}` }),
+      el("span", { class: "pr-spacer" }),
       el("button", { class: "btn", text: "关闭", onclick: onClose }),
     ]),
     el(
       "dl",
       { class: "pr-detail-grid" },
-      rows.map(([label, value]) => [
-        el("dt", { text: label }),
-        el("dd", { class: "mono", text: value }),
-      ]).flat(),
+      rows
+        .map(([label, value]) => [el("dt", { text: label }), el("dd", { class: "mono", text: value })])
+        .flat(),
     ),
     el("p", { class: "pr-detail-label", text: "命令行" }),
     el("pre", { class: "pr-pre", text: item.cmdline || "（无命令行 —— 内核线程，或已退出）" }),
@@ -234,21 +230,20 @@ function detailCard(detail, onPick, onClose) {
     item.cwd ? el("pre", { class: "pr-pre", text: item.cwd }) : null,
     item.exe ? el("p", { class: "pr-detail-label", text: "可执行文件" }) : null,
     item.exe ? el("pre", { class: "pr-pre", text: item.exe }) : null,
-    detail.ports.length
-      ? el("p", { class: "pr-detail-label", text: "正在监听" })
-      : null,
+    detail.ports.length ? el("p", { class: "pr-detail-label", text: "正在监听" }) : null,
     detail.ports.length
       ? el(
           "div",
           { class: "pr-ports" },
           detail.ports.map((port) =>
-            el("span", { class: "pr-port", text: `${port.protocol}/${port.port} ${port.scope ?? ""}`.trim() }),
+            el("span", {
+              class: "pr-port",
+              text: `${port.protocol}/${port.port} ${port.scope ?? ""}`.trim(),
+            }),
           ),
         )
       : null,
-    detail.ancestry.length
-      ? el("p", { class: "pr-detail-label", text: "祖先（谁起了它）" })
-      : null,
+    detail.ancestry.length ? el("p", { class: "pr-detail-label", text: "祖先（谁起了它）" }) : null,
     detail.ancestry.length
       ? el("div", { class: "pr-related" }, detail.ancestry.map((r) => relatedRow(r, onPick)))
       : null,
@@ -261,11 +256,20 @@ function detailCard(detail, onPick, onClose) {
   ]);
 }
 
+const DETAIL_PLACEHOLDER = "选一个进程，详情显示在这里（左侧点任意一行）。";
+
 // ---------------------------------------------------------------------------
 // 视图主体
 // ---------------------------------------------------------------------------
 
+// 上一次 render 的清理钩子（切走再回来时，先撤掉旧的 resize 监听与定时器）。
+let activeCleanup = null;
+
 export async function render(panel) {
+  if (activeCleanup) {
+    activeCleanup();
+    activeCleanup = null;
+  }
   await loadStyle("/modules/processes.css");
 
   const state = {
@@ -281,8 +285,9 @@ export async function render(panel) {
   };
 
   const cardsEl = el("div");
-  const contentEl = el("div");
-  const detailEl = el("div", { class: "pr-detail-wrap" });
+  const countEl = el("p", { class: "muted pr-note pr-count" });
+  const listPane = el("div", { class: "pr-list-pane" });
+  const detailPane = el("div", { class: "pr-detail-pane" });
 
   function matches(item) {
     if (state.hideKernel && item.kernelThread) return false;
@@ -319,50 +324,51 @@ export async function render(panel) {
     return out;
   }
 
+  function resetDetail() {
+    clear(detailPane);
+    detailPane.append(el("p", { class: "pr-placeholder", text: DETAIL_PLACEHOLDER }));
+  }
+
   async function showDetail(pid) {
     state.selectedPid = pid;
-    drawContent();
-    clear(detailEl);
-    detailEl.append(el("p", { class: "muted", text: `读取进程 ${pid} 详情…` }));
+    drawContent(); // 只更新左侧选中高亮
+    clear(detailPane);
+    detailPane.append(el("p", { class: "muted", text: `读取进程 ${pid} 详情…` }));
     try {
       const detail = await api(`/api/processes/item?pid=${pid}`);
-      clear(detailEl);
-      detailEl.append(
+      // 用户可能在等待期间点了别的进程 —— 只渲染最新的那个。
+      if (state.selectedPid !== pid) return;
+      clear(detailPane);
+      detailPane.append(
         detailCard(
           detail,
           (next) => void showDetail(next),
           () => {
             state.selectedPid = null;
-            clear(detailEl);
+            resetDetail();
             drawContent();
           },
         ),
       );
-      detailEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
     } catch (error) {
-      clear(detailEl);
-      detailEl.append(el("p", { class: "alert warn", text: `读取详情失败：${error.message}` }));
+      if (state.selectedPid !== pid) return;
+      clear(detailPane);
+      detailPane.append(el("p", { class: "alert warn", text: `读取详情失败：${error.message}` }));
     }
   }
 
   function drawContent() {
     drawCards();
-    clear(contentEl);
     if (!state.data) return;
     const items = state.data.items.filter(matches);
-    const shown = items.length;
-    contentEl.append(
-      el("p", {
-        class: "muted pr-note",
-        text: `显示 ${shown} / ${state.data.items.length} 个进程${
-          state.view === "tree" ? "（树）" : ""
-        }`,
-      }),
-    );
+    countEl.textContent = `显示 ${items.length} / ${state.data.items.length} 个进程${
+      state.view === "tree" ? "（树）" : ""
+    }`;
+    clear(listPane);
     if (state.view === "tree") {
-      contentEl.append(treeView(items, (pid) => void showDetail(pid), state.selectedPid, matches));
+      listPane.append(treeView(items, (pid) => void showDetail(pid), state.selectedPid, matches));
     } else {
-      contentEl.append(listTable(sorted(items), (pid) => void showDetail(pid), state.selectedPid));
+      listPane.append(listTable(sorted(items), (pid) => void showDetail(pid), state.selectedPid));
     }
   }
 
@@ -374,7 +380,11 @@ export async function render(panel) {
     cardsEl.append(
       cards([
         { label: "进程", value: stats.total, hint: `${stats.running} 运行 · ${stats.sleeping} 睡眠` },
-        { label: "内核线程", value: stats.kernelThreads, hint: `${stats.zombie} 僵尸 · ${stats.uninterruptible} 不可中断` },
+        {
+          label: "内核线程",
+          value: stats.kernelThreads,
+          hint: `${stats.zombie} 僵尸 · ${stats.uninterruptible} 不可中断`,
+        },
         { label: "用户", value: stats.users, hint: `${host.cpus} 核 · 负载 ${load}` },
         topCpu
           ? { label: "最吃 CPU", value: `${topCpu.value.toFixed(1)}%`, hint: `${topCpu.name} (${topCpu.pid})` }
@@ -384,6 +394,14 @@ export async function render(panel) {
           : { label: "最占内存", value: "—" },
       ]),
     );
+  }
+
+  /** 两栏高度自适应：填满视口余下空间，各自内部滚动 —— 整屏不跳动。 */
+  function fit() {
+    const top = listPane.getBoundingClientRect().top;
+    const avail = Math.max(300, window.innerHeight - top - 16);
+    listPane.style.maxHeight = `${avail}px`;
+    detailPane.style.maxHeight = `${avail}px`;
   }
 
   // --- 工具栏 ---
@@ -455,12 +473,21 @@ export async function render(panel) {
     searchInput,
     userSelect,
     sortSelect,
-    el("label", { class: "pr-toggle", for: "pr-hide-kernel" }, [hideKernel, el("span", { text: " 隐藏内核线程" })]),
-    el("label", { class: "pr-toggle", for: "pr-only-mine" }, [onlyMine, el("span", { text: " 只看我的" })]),
+    el("label", { class: "pr-toggle", for: "pr-hide-kernel" }, [
+      hideKernel,
+      el("span", { text: " 隐藏内核线程" }),
+    ]),
+    el("label", { class: "pr-toggle", for: "pr-only-mine" }, [
+      onlyMine,
+      el("span", { text: " 只看我的" }),
+    ]),
     el("span", { class: "pr-spacer" }),
     el("span", { class: "pr-views" }, [viewList, viewTree]),
     refreshBtn,
-    el("label", { class: "pr-toggle", for: "pr-auto-refresh" }, [autoRefresh, el("span", { text: ` 自动刷新(3s)` })]),
+    el("label", { class: "pr-toggle", for: "pr-auto-refresh" }, [
+      autoRefresh,
+      el("span", { text: " 自动刷新(3s)" }),
+    ]),
   ]);
 
   function fillUsers() {
@@ -469,7 +496,9 @@ export async function render(panel) {
     userSelect.append(el("option", { value: "", text: "全部用户" }));
     const users = new Map();
     for (const item of state.data.items) users.set(item.uid, item.user ?? `uid:${item.uid}`);
-    for (const [uid, name] of [...users.entries()].sort((a, b) => String(a[1]).localeCompare(String(b[1])))) {
+    for (const [uid, name] of [...users.entries()].sort((a, b) =>
+      String(a[1]).localeCompare(String(b[1])),
+    )) {
       userSelect.append(el("option", { value: String(uid), text: `${name} (${uid})` }));
     }
     userSelect.value = current;
@@ -499,14 +528,15 @@ export async function render(panel) {
       fillUsers();
       if (state.selectedPid !== null && !data.items.some((i) => i.pid === state.selectedPid)) {
         state.selectedPid = null;
-        clear(detailEl);
+        resetDetail();
       }
       drawContent();
+      fit();
       if (showStatus) setStatus(`就绪 · ${data.stats.total} 个进程`);
     } catch (error) {
       setStatus("读取进程失败", true);
-      clear(contentEl);
-      contentEl.append(el("p", { class: "alert warn", text: `读取进程失败：${error.message}` }));
+      clear(listPane);
+      listPane.append(el("p", { class: "alert warn", text: `读取进程失败：${error.message}` }));
     }
   }
 
@@ -521,11 +551,19 @@ export async function render(panel) {
         "不是瞬时值。数据源为 /proc，每次打开 / 刷新都现读。",
     }),
     toolbar,
-    contentEl,
-    detailEl,
+    el("div", { class: "pr-layout" }, [
+      el("div", { class: "pr-list-col" }, [countEl, listPane]),
+      detailPane,
+    ]),
   );
 
-  // 页面离开时停掉定时器（app.js 无卸载钩子，用 isConnected 自检）。
-  stopTimer();
+  const onResize = () => fit();
+  window.addEventListener("resize", onResize);
+  activeCleanup = () => {
+    window.removeEventListener("resize", onResize);
+    stopTimer();
+  };
+
+  resetDetail();
   await load(true);
 }
