@@ -313,6 +313,14 @@ body.pr-resizing {
   margin: 0;
 }
 
+/* 说明（PID 1 / 2 的长句）：不用等宽字体，允许换行 */
+.pr-desc {
+  margin: 0;
+  line-height: 1.7;
+  font-size: 13px;
+  color: var(--fg);
+}
+
 .pr-detail-label {
   margin: 10px 0 4px;
   color: var(--muted);

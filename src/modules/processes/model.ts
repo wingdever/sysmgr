@@ -116,6 +116,47 @@ export function stateLabel(state: string): string {
 }
 
 // ---------------------------------------------------------------------------
+// 纯函数：已知特殊进程的说明
+// ---------------------------------------------------------------------------
+//
+// 只有用户空间进程树的根（PID 1）和内核线程的祖先（PID 2）值得写死一段说明——
+// 它们是"几乎总在那里、但看不出在干嘛"的两个进程。**必须同时匹配 pid 与 comm**：
+// 容器 / 特殊 init 下 PID 1 可能不是 systemd，这时宁可不说话，也不套错说明。
+
+interface KnownProcess {
+  pid: number;
+  name: string;
+  desc: string;
+}
+
+const KNOWN_PROCESSES: readonly KnownProcess[] = [
+  {
+    pid: 1,
+    name: "systemd",
+    desc:
+      "用户空间所有进程的祖先。内核启动完成后执行 /usr/lib/systemd/systemd，它接管 PID 1。" +
+      "职责：初始化系统、启动并管理所有服务（unit）、挂载文件系统、管理 cgroup / 会话 / 登录、" +
+      "处理信号与孤儿进程收养（reparent），并提供 D-Bus、日志（journald）、定时器、socket 激活等。" +
+      "它是用户态的 init 系统，是用户空间进程树的根。",
+  },
+  {
+    pid: 2,
+    name: "kthreadd",
+    desc:
+      "内核线程的祖先，由内核在启动早期直接 kernel_thread() 创建，属于内核空间。" +
+      "职责只有一件：循环调用 create_kthread()，负责 fork 出所有其它内核线程" +
+      "（kworker、kswapd、kcompactd、ksoftirqd、migration、rcu_* 等）；它本身不执行具体工作，" +
+      "是个\"内核线程工厂\"。这些内核线程没有用户地址空间（mm 为空），只在内核态运行。",
+  },
+];
+
+/** 命中已知特殊进程则返回说明，否则 `null`。 */
+export function knownDescription(pid: number, name: string): string | null {
+  const hit = KNOWN_PROCESSES.find((entry) => entry.pid === pid && entry.name === name);
+  return hit ? hit.desc : null;
+}
+
+// ---------------------------------------------------------------------------
 // 纯函数：把一份取样组装成 ProcessInfo
 // ---------------------------------------------------------------------------
 
@@ -164,6 +205,8 @@ export function assembleProcess(input: AssembleInput): ProcessInfo {
     threads: status.threads ?? stat.threads,
     startedAtMs: input.nowMs - elapsedSec * 1000,
     elapsedSec,
+    // 说明只在详情里填（列表里恒为 null，避免为 400+ 个进程带上无用字段）
+    desc: null,
     exe: input.exe ?? null,
     cwd: input.cwd ?? null,
     cmdline,
@@ -420,6 +463,7 @@ export async function processDetail(pid: number): Promise<ProcessDetail | null> 
     ...found,
     exe,
     cwd,
+    desc: knownDescription(found.pid, found.name),
     command: found.cmdline || exe || `[${found.name}]`,
   };
 

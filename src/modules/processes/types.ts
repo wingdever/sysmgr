@@ -68,6 +68,12 @@ export interface ProcessInfo {
   startedAtMs: number;
   /** 已运行秒数。 */
   elapsedSec: number;
+  /**
+   * 已知特殊进程的说明（目前只有 PID 1 `systemd`、PID 2 `kthreadd`）；
+   * 其它进程为 `null`。**同时校验 pid 与 comm**，pid 对不上就不作声张
+   * （例如容器里 PID 1 不是 systemd 时，绝不硬套这段说明）。
+   */
+  desc: string | null;
   /** 可执行文件绝对路径（`/proc/<pid>/exe`）；内核线程 / 无权限为 `null`。 */
   exe: string | null;
   /** 工作目录（`/proc/<pid>/cwd`）；无权限为 `null`。 */

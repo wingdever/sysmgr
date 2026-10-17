@@ -1039,7 +1039,7 @@ systemd 单元清单（**实时**，不落库）。`scope=all`（默认）时合
       "state": "S", "stateLabel": "睡眠", "cpuPercent": 0.1, "memPercent": 0.13,
       "rssBytes": 10633216, "vszBytes": 121740288, "threads": 1,
       "startedAtMs": 1792100000000, "elapsedSec": 123456,
-      "exe": null, "cwd": null,
+      "desc": null, "exe": null, "cwd": null,
       "cmdline": "/usr/lib/systemd/systemd --system",
       "command": "/usr/lib/systemd/systemd --system", "kernelThread": false }
   ]
@@ -1051,6 +1051,7 @@ systemd 单元清单（**实时**，不落库）。`scope=all`（默认）时合
 - `memPercent` = `rssBytes / memTotalBytes`；`rssBytes` 来自 `/proc/<pid>/status` 的 `VmRSS`。
 - `kernelThread`：无 `cmdline` 且非僵尸（命令显示为 `[comm]`）。本机约**三分之二是内核线程**。
 - `exe` / `cwd` 在**列表里恒为 `null`**（只在详情里读，见下）。
+- `desc` 在**列表里也恒为 `null`**（只在详情里填，见下）。
 - `topCpu` / `topMem` 在对应值全为 0 时为 `null`（避免显示 0% 的"冠军"）。
 - `selfUid` / `selfUser` 是 sysmgr 自己所在用户，供前端"只看我的进程"。
 
@@ -1061,7 +1062,7 @@ systemd 单元清单（**实时**，不落库）。`scope=all`（默认）时合
 ```json
 {
   "item": { "pid": 964152, "ppid": 1, "name": "node-MainThread",
-            "cpuPercent": 3.2, "kernelThread": false,
+            "cpuPercent": 3.2, "kernelThread": false, "desc": null,
             "exe": "/usr/bin/node", "cwd": "/home/wing/Projects/sysmgr",
             "cmdline": "node src/index.ts", "command": "node src/index.ts" },
   "ports": [ { "port": 5180, "protocol": "tcp", "scope": "loopback" } ],
@@ -1073,6 +1074,9 @@ systemd 单元清单（**实时**，不落库）。`scope=all`（默认）时合
 ```
 
 - `pid` 必须是 **1..4194304**（Linux `pid_max`）的整数，否则 `400`；进程不存在 → `404`。
+- `desc`：**已知特殊进程的说明**，目前只有 **PID 1 `systemd`**（用户空间进程树的根）与
+  **PID 2 `kthreadd`**（内核线程的祖先）；**pid 与 comm 必须同时对上**才填，否则 `null`
+  （容器里 PID 1 不是 systemd 时不硬套）。**列表里恒为 `null`**（只在详情填）。
 - `exe` / `cwd`：读不到（非本人进程 / 内核线程）时为 `null`——**照实留空，不猜**。
 - `ports`：该 pid 正在监听的端口（复用 `ports` 模块的 `ss` 快照）；`scope` 含义见
   [ports.md](ports.md)。

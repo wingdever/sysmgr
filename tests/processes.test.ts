@@ -6,6 +6,7 @@ import {
   assembleProcess,
   buildStats,
   childrenOf,
+  knownDescription,
   listProcesses,
   parseStat,
   parseStatus,
@@ -98,6 +99,29 @@ test("stateLabel：认识的字母给中文，不认识的照原样", () => {
 });
 
 // ---------------------------------------------------------------------------
+// knownDescription：只给 PID 1 systemd / PID 2 kthreadd 写死说明
+// ---------------------------------------------------------------------------
+
+test("knownDescription：PID 1 systemd / PID 2 kthreadd 命中", () => {
+  const init = knownDescription(1, "systemd");
+  assert.ok(init && init.includes("用户空间") && init.includes("init"));
+  const kthreadd = knownDescription(2, "kthreadd");
+  assert.ok(kthreadd && kthreadd.includes("内核线程") && kthreadd.includes("create_kthread"));
+});
+
+test("knownDescription：pid 与 comm 必须同时对上，否则不作声张", () => {
+  assert.equal(knownDescription(1, "bash"), null); // 容器里 PID 1 可能不是 systemd
+  assert.equal(knownDescription(2, "systemd"), null);
+  assert.equal(knownDescription(3, "kthreadd"), null);
+  assert.equal(knownDescription(999, "node"), null);
+});
+
+test("assembleProcess：列表里的说明恒为 null（只在详情填）", () => {
+  const item = build({ cmdline: "" });
+  assert.equal(item.desc, null);
+});
+
+// ---------------------------------------------------------------------------
 // assembleProcess：CPU% / 内存% / 已运行 / 内核线程
 // ---------------------------------------------------------------------------
 
@@ -168,6 +192,7 @@ function fake(over: Partial<ProcessInfo>): ProcessInfo {
     threads: 1,
     startedAtMs: 0,
     elapsedSec: 1,
+    desc: null,
     exe: null,
     cwd: null,
     cmdline: "x",
@@ -318,7 +343,18 @@ test("processDetail：能拿到自己的详情（含 cwd）", async () => {
   assert.equal(detail.item.pid, process.pid);
   assert.ok(detail.item.cmdline.length > 0);
   assert.ok(detail.item.cwd, "普通进程应能读到 cwd");
+  assert.equal(detail.item.desc, null); // 我们自己的进程不是已知特殊进程
   assert.deepEqual(detail.children, []); // 测试进程没有子进程
+});
+
+test("processDetail：PID 1 若确实是 systemd，则带上说明", async () => {
+  const detail = await processDetail(1);
+  assert.ok(detail, "PID 1 必须存在");
+  if (detail.item.name === "systemd") {
+    assert.ok(detail.item.desc && detail.item.desc.includes("用户空间"));
+  } else {
+    assert.equal(detail.item.desc, null);
+  }
 });
 
 test("summaryItems：贡献一张概览卡", async () => {

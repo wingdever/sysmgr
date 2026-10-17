@@ -199,15 +199,17 @@ function relatedRow(item, onPick) {
 function detailCard(detail, onPick, onClose) {
   const { item } = detail;
   const rows = [
-    ["PID / PPID", `${item.pid} / ${item.ppid}`],
-    ["用户", item.user ? `${item.user} (uid ${item.uid})` : `uid ${item.uid}`],
-    ["状态", `${item.stateLabel} (${item.state})`],
-    ["CPU（生命周期平均）", `${item.cpuPercent.toFixed(2)}%`],
-    ["内存", `${bytesToHuman(item.rssBytes)}（${item.memPercent.toFixed(2)}% 物理内存）`],
-    ["虚拟内存 (VSZ)", bytesToHuman(item.vszBytes)],
-    ["线程数", String(item.threads)],
-    ["启动时间", new Date(item.startedAtMs).toLocaleString()],
-    ["已运行", formatElapsed(item.elapsedSec)],
+    ["PID / PPID", `${item.pid} / ${item.ppid}`, true],
+    // 已知特殊进程（PID 1 systemd / PID 2 kthreadd）给一段说明；值不套等宽字体
+    ...(item.desc ? [["说明", item.desc, false]] : []),
+    ["用户", item.user ? `${item.user} (uid ${item.uid})` : `uid ${item.uid}`, true],
+    ["状态", `${item.stateLabel} (${item.state})`, true],
+    ["CPU（生命周期平均）", `${item.cpuPercent.toFixed(2)}%`, true],
+    ["内存", `${bytesToHuman(item.rssBytes)}（${item.memPercent.toFixed(2)}% 物理内存）`, true],
+    ["虚拟内存 (VSZ)", bytesToHuman(item.vszBytes), true],
+    ["线程数", String(item.threads), true],
+    ["启动时间", new Date(item.startedAtMs).toLocaleString(), true],
+    ["已运行", formatElapsed(item.elapsedSec), true],
   ];
 
   return el("div", { class: "pr-detail" }, [
@@ -221,7 +223,10 @@ function detailCard(detail, onPick, onClose) {
       "dl",
       { class: "pr-detail-grid" },
       rows
-        .map(([label, value]) => [el("dt", { text: label }), el("dd", { class: "mono", text: value })])
+        .map(([label, value, mono = true]) => [
+          el("dt", { text: label }),
+          el("dd", { class: mono ? "mono" : "pr-desc", text: value }),
+        ])
         .flat(),
     ),
     el("p", { class: "pr-detail-label", text: "命令行" }),
