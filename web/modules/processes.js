@@ -289,6 +289,89 @@ export async function render(panel) {
   const listPane = el("div", { class: "pr-list-pane" });
   const detailPane = el("div", { class: "pr-detail-pane" });
 
+  // --- 左列表 / 右详情：右栏宽度可拖动调整（把手叠在两栏间隙上） ---
+  const layout = el("div", { class: "pr-layout" });
+  const resizeHandle = el("div", {
+    class: "pr-resize",
+    role: "separator",
+    "aria-orientation": "vertical",
+    "aria-label": "拖动调整详情栏宽度（双击复位，← → 微调）",
+    title: "拖动调整宽度 · 双击复位",
+    tabindex: "0",
+  });
+
+  const WIDTH_KEY = "sysmgr.processes.detailWidth";
+  const WIDTH_DEFAULT = 380;
+  const WIDTH_MIN = 260;
+  const WIDTH_MAX = 760;
+  const LEFT_MIN = 340; // 左栏至少留这么宽
+  const COL_GAP = 16; // 与 CSS 的 gap 一致，用于钳制
+
+  function readWidth() {
+    try {
+      const value = Number(localStorage.getItem(WIDTH_KEY));
+      return Number.isFinite(value) && value > 0 ? value : WIDTH_DEFAULT;
+    } catch {
+      return WIDTH_DEFAULT; // localStorage 不可用时用默认值
+    }
+  }
+  let detailWidth = readWidth();
+
+  /** 写入 CSS 变量，并按容器宽度 / 上下限钳制（不挤扁左栏、不超过上限）。 */
+  function applyWidth() {
+    const total = layout.getBoundingClientRect().width || layout.clientWidth || 0;
+    const max = Math.max(WIDTH_MIN, Math.min(WIDTH_MAX, total - LEFT_MIN - COL_GAP));
+    detailWidth = Math.max(WIDTH_MIN, Math.min(detailWidth, max));
+    layout.style.setProperty("--pr-detail-w", `${detailWidth}px`);
+  }
+  function saveWidth() {
+    try {
+      localStorage.setItem(WIDTH_KEY, String(Math.round(detailWidth)));
+    } catch {
+      /* 隐私模式等场景：存不了就算了，本次会话内仍然生效 */
+    }
+  }
+
+  let resizing = false;
+  function onResizeDown(event) {
+    resizing = true;
+    resizeHandle.setPointerCapture?.(event.pointerId);
+    document.body.classList.add("pr-resizing");
+    event.preventDefault();
+  }
+  function onResizeMove(event) {
+    if (!resizing) return;
+    // 右栏宽度 = 容器右边缘到指针的距离
+    detailWidth = layout.getBoundingClientRect().right - event.clientX;
+    applyWidth();
+  }
+  function onResizeUp(event) {
+    if (!resizing) return;
+    resizing = false;
+    resizeHandle.releasePointerCapture?.(event.pointerId);
+    document.body.classList.remove("pr-resizing");
+    saveWidth();
+  }
+  resizeHandle.addEventListener("pointerdown", onResizeDown);
+  resizeHandle.addEventListener("pointermove", onResizeMove);
+  resizeHandle.addEventListener("pointerup", onResizeUp);
+  resizeHandle.addEventListener("pointercancel", onResizeUp);
+  resizeHandle.addEventListener("dblclick", () => {
+    detailWidth = WIDTH_DEFAULT;
+    applyWidth();
+    saveWidth();
+  });
+  resizeHandle.addEventListener("keydown", (event) => {
+    const STEP = 24;
+    if (event.key === "ArrowLeft") detailWidth += STEP;
+    else if (event.key === "ArrowRight") detailWidth -= STEP;
+    else if (event.key === "Home") detailWidth = WIDTH_DEFAULT;
+    else return;
+    event.preventDefault();
+    applyWidth();
+    saveWidth();
+  });
+
   function matches(item) {
     if (state.hideKernel && item.kernelThread) return false;
     if (state.onlyMine && item.uid !== state.data.host.selfUid) return false;
@@ -402,6 +485,7 @@ export async function render(panel) {
     const avail = Math.max(300, window.innerHeight - top - 16);
     listPane.style.maxHeight = `${avail}px`;
     detailPane.style.maxHeight = `${avail}px`;
+    applyWidth(); // 窗口变窄时顺手把右栏宽度重新钳制，别挤扁左栏
   }
 
   // --- 工具栏 ---
@@ -551,17 +635,16 @@ export async function render(panel) {
         "不是瞬时值。数据源为 /proc，每次打开 / 刷新都现读。",
     }),
     toolbar,
-    el("div", { class: "pr-layout" }, [
-      el("div", { class: "pr-list-col" }, [countEl, listPane]),
-      detailPane,
-    ]),
+    layout,
   );
+  layout.append(resizeHandle, el("div", { class: "pr-list-col" }, [countEl, listPane]), detailPane);
 
   const onResize = () => fit();
   window.addEventListener("resize", onResize);
   activeCleanup = () => {
     window.removeEventListener("resize", onResize);
     stopTimer();
+    document.body.classList.remove("pr-resizing");
   };
 
   resetDetail();

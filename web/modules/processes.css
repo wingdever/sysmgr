@@ -207,12 +207,46 @@
   font-size: 12px;
 }
 
-/* 布局：左列表 / 右详情（master–detail） --------------------------------- */
+/* 布局：左列表 / 右详情（master–detail）；右栏宽度可拖动调整 --------------- */
 .pr-layout {
+  position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(320px, 420px);
+  grid-template-columns: minmax(0, 1fr) var(--pr-detail-w, 380px);
   gap: 16px;
   align-items: start;
+}
+
+/* 拖动把手：叠在两栏间隙上，不占额外空间（宽度与 CSS 的 gap 一致）。 */
+.pr-resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: var(--pr-detail-w, 380px);
+  width: 16px;
+  display: flex;
+  justify-content: center;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+
+.pr-resize::before {
+  content: "";
+  width: 2px;
+  border-radius: 2px;
+  background: var(--border);
+  transition: background 0.15s ease;
+}
+
+.pr-resize:hover::before,
+.pr-resize:focus-visible::before,
+body.pr-resizing .pr-resize::before {
+  background: var(--accent);
+}
+
+body.pr-resizing {
+  cursor: col-resize;
+  user-select: none;
 }
 
 .pr-list-col {
@@ -349,6 +383,10 @@
 @media (max-width: 880px) {
   .pr-layout {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pr-resize {
+    display: none; /* 单栏不需要拖动把手 */
   }
 
   .pr-detail-pane {
