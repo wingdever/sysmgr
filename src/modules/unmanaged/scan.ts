@@ -41,10 +41,10 @@ export const MAX_ITER_PER_ROOT = 1000;
 export function defaultRoots(home: string = homedir()): ScanRoot[] {
   return [
     { path: join(home, "Software"), label: "~/Software", kind: "dir" },
-    // ~/Service = 面向**其它软件**的未托管软件（见 ~/Service/README.md）。
-    // 与 ~/Software 同一类东西（都是未托管软件），差别只在**消费者是谁**——
-    // 那与"该不该扫"无关，所以同在白名单里。
-    { path: join(home, "Service"), label: "~/Service", kind: "dir" },
+    // 注意：`~/Service` **不在这里**。它是"面向**别的软件**的未托管**服务**"
+    // （数据库 / 推理引擎 / 后台核心），已归 `unmanaged-services` 模块专门管
+    // （它要看启动入口 / 运行态 / 监听端口，与"未托管软件"不是同一个问题）。
+    // 见 docs/unmanaged-services.md 与 docs/unmanaged.md §1。
     { path: join(home, "Applications"), label: "~/Applications", kind: "dir" },
     { path: join(home, "apps"), label: "~/apps", kind: "dir" },
     { path: join(home, "opt"), label: "~/opt", kind: "dir" },

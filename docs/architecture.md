@@ -39,6 +39,7 @@ src/
 │   ├── apps/              功能模块：应用聚合视图（desktop + 端口，仅一张挂靠表）
 │   ├── desktops/          功能模块：.desktop 文件观察（原样清单 + 为何未进应用）
 │   └── unmanaged/         功能模块：pacman 之外的软件（白名单有界扫描 + 稀疏判断表）
+├── modules/unmanaged-services/ 功能模块：~/Service 下的未托管服务（入口探测 + 运行态；只读观察）
 └── helper/                特权执行器（root）：actions.ts（白名单）+ agent.ts（socket 服务）
 ```
 
@@ -91,6 +92,9 @@ interface Module {
   `loadLaunchers`）并读 `ports` 的监听进程，依赖链为
   **`unmanaged → apps → ports → projects`**（同向，复用而非反依赖）——
   `unmanaged` 也读/写 `projects`（"登记为项目"），方向与 `ports` 一致，仍无环。
+  `unmanaged-services` 读 `ports` 的监听进程做"运行态"判定、读 `projects` 做同名提醒，
+  依赖链为 **`unmanaged-services → ports → projects`**（与 `unmanaged` 并列，彼此不 import）——
+  它只看 `~/Service`，`~/Service` 已从 `unmanaged` 白名单移出，由它专门接管。
 
 ## 4. 请求数据流
 
@@ -189,6 +193,12 @@ pacman / du / journalctl …（只读）
   现场归类成 `unmanaged` / `pacman` / `project` / `toolchain` / `linkfarm` / `venv`，
   只把推不出来的三样（结论 / 用途 / 归属）落进一张稀疏挂靠表。
   **sysmgr 不替你删文件**（详见 [unmanaged.md](unmanaged.md)）。
+- `unmanaged-services`：**`~/Service` 下的未托管服务**——systemd 不管、pacman 也不认识的
+  常驻服务（数据库 / 推理引擎 / 后台核心）。`~/Service` 下一层实时扫描，现场判定
+  **怎么启动**（顶层脚本 / 可执行 / npm 脚本 / compose 文件）、**在不在跑**（`exe`/`cwd`）、
+  **听什么端口**（`ss`）以及运行时 / 配置 / 依赖清单，归类成 `running` / `stopped` / `unknown`；
+  只把推不出来的三样（用途 / **启动方式** / 归属）落进一张稀疏挂靠表。
+  **只读观察、不启停服务**（详见 [unmanaged-services.md](unmanaged-services.md)）。
 - `storage`：**磁盘 / 分区 / 挂载 / 目录占用**——`lsblk`（**含 `df` 看不见的未挂载分区**）
   + `findmnt`（用量，按 `df` 口径算）+ `du`（目录占用，**按需**、只一层、不跨文件系统）。
   **全只读、无表、无特权**；不猜磁盘健康度（详见 [storage.md](storage.md)）。
@@ -213,6 +223,7 @@ pacman / du / journalctl …（只读）
 
 ### Phase 3 · 更多模块
 - `storage`（**已完成**：磁盘/分区/挂载/目录占用，全只读；**不做** SMART——那要 root）、
+  `unmanaged-services`（**已完成**：`~/Service` 下的未托管服务，全只读、只观察不启停）、
   `network`（接口/端口/防火墙）、
   `journal`（日志）、`hardware`（温度/风扇）——按**这台机器真实的痛点**排序。
 - 是否提供 **web 终端**：威力大、**留到最后**再评估（安全类措施当前不在范围内）。

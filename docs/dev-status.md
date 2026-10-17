@@ -15,8 +15,9 @@
 - 现有模块：**`packages`**（包管理，含依赖图）、**`projects`**（项目）、**`ports`**（端口）、
   **`apps`**（应用聚合视图）、**`desktops`**（.desktop 文件观察）、
   **`services`**（systemd 单元：观察 + 启停）、**`unmanaged`**（pacman 之外的软件）、
+  **`unmanaged-services`**（`~/Service` 下的未托管服务：只读观察）、
   **`storage`**（磁盘 / 分区 / 挂载 / 目录占用，全只读、无表）
-- 持久化：**SQLite（Node 内置 `node:sqlite`，零依赖）**；只存领域数据（当前 **schemaVersion 4**）
+- 持久化：**SQLite（Node 内置 `node:sqlite`，零依赖）**；只存领域数据（当前 **schemaVersion 5**）
 - **范围约束（2026-10-16）**：⛔ **暂不做安全/鉴权/保密类功能，假设无恶意攻击。**
   专注功能与数据。详见"关键决策记录"第 10 条。
 
@@ -372,6 +373,44 @@
       分**两次**调用则各算一次。实测 `~/Projects` + `~/Software`：一次调用得 75G，分两次得 78G（**差 3 GiB**）。
       **不要把两次单独测出来的目录大小相加**；`storage` 的一层统计是**单次调用**，内部自洽。
 
+24. **unmanaged-services 模块：`~/Service` 下的未托管服务（2026-10-17）**：新增模块，
+    专门看"**systemd 不管、pacman 也不认识**、放在 `~/Service` 下的**常驻服务**"
+    （数据库 / 推理引擎 / 后台核心这类，消费者是**别的程序**）。**全只读、只观察不启停**。
+    - **边界是"消费者是谁"**：软件在这台机器上分三个格子（判据 = 真源在谁手里 / 消费者是谁）——
+      `packages`（pacman 包）、`unmanaged`（`~/Software`，消费者是**人**）、
+      **本模块（`~/Service`，消费者是别的程序）**。一句话：`~/Software` 是给人用的，
+      `~/Service` 是给程序用的。
+    - **`~/Service` 从 `unmanaged` 移交给了本模块**：在此之前它只是 `unmanaged` 的一个普通扫描根，
+      被当成"另一个 `~/Software`"列出——但那样**问错了问题**：对软件问"留还是待清理"，
+      对服务真正要知道的是"**怎么启动、在不在跑、听什么端口**"。所以 `unmanaged` 的
+      `defaultRoots()` 删掉了 `~/Service`，改由本模块专门接管；两个模块**并列、互不 import**，
+      只共享同一条边界定义。移交本身使候选与「未托管」各减 **2**：实测未托管 30 → **28**，
+      候选 **68 → 66**（现测 66；比 2026-10-16 的 57 多出的那部分全来自 `~/.local/bin`
+      工具链入口的增长（9 → 20），与本次移交无关）。
+    - **只认证据、不认目录名**（延续 `unmanaged` 的教训）：**在跑吗** → 监听进程的
+      `exe` **与 `cwd`** 现场判定（解释型服务如 `.venv/bin/python` 靠 `exe`、
+      直接 `python x.py` 的靠 `cwd`）；**怎么启动** → 顶层脚本 / 可执行 / `package.json`
+      的 scripts / compose 文件现场探测。两条都拿不到 → `unknown`（"没线索"），不硬猜。
+    - **归类 `state`**：`running`（有进程）> `stopped`（探测到启动入口）> `unknown`（没线索）。
+      入口分五类：`shell` / `python` / `npm` / `docker` / `exec`；`looksLikeLauncher` 是**弱提示**
+      （只排序，不是结论）。⛔ **绝不执行任何东西**（不跑 `<bin> --version`、不解析脚本内容）。
+    - **落库一样少**：稀疏挂靠表 `unmanaged_service(path → note / start_hint / project_id)`，
+      只存推不出来的三样（用途 / **启动方式** / 归属）；**自动保持稀疏**（三列全空删行）。
+      迁移 `005_unmanaged_service.sql`，**schemaVersion → 5**。自然键 = 服务目录绝对路径，
+      与 `unmanaged`/`desktop`/`port_claim` 同一模式。
+    - **为什么不启停服务**：`~/Service` 的启动方式千差万别（脚本 / venv / 容器 / 自定义参数），
+      没有 `systemctl` 那样统一、可逆、有兜底的控制面。所以本模块**不声明任何 `requiresRoot`
+      动作**、一个 `POST` 都只碰自己的 SQLite。真要让某服务常驻可启停，正确做法是**做成用户级
+      systemd 单元**（那样还会出现在「服务与单元」页）——这与 `unmanaged` §6「不替你删文件」同源：
+      **不可逆 / 不统一的动作，决定权留给人**。
+    - **依赖方向**：`unmanaged-services → ports`（取监听进程）+ `unmanaged-services → projects`
+      （同名提醒、校验归属存在性），比 `unmanaged → apps → ports → projects` 更浅，仍单向无环。
+      没碰 `core/`（保住"加模块只改 `src/app.ts`"的不变量）。
+    - 测试：`tests/unmanaged-services.test.ts` **21 个**（总数 151 → **172**）。
+      新增接口 `GET /api/unmanaged-services/{inventory,item}` +
+      `POST /api/unmanaged-services/associate` + `DELETE /api/unmanaged-services/record`。
+      详见 `docs/unmanaged-services.md`。
+
 ## 文件结构（现状）
 
 ```
@@ -390,6 +429,7 @@
 │   ├── desktops.md                desktop 文件观察：原样清单、状态归类、原始内容
 │   ├── services.md                systemd 单元：数据来源、写操作两条路径、特权助手
 │   ├── unmanaged.md               pacman 之外的软件：白名单扫描、归类、只落判断
+│   ├── unmanaged-services.md      ~/Service 下的未托管服务：边界、入口探测、运行态、只读观察
 │   ├── storage.md                 磁盘/分区/挂载/目录占用：三条命令、df 口径、为什么无表
 │   ├── storage-audit-2026-10-16.md 家目录存储勘探（一次性快照 + 提案）
 │   ├── python-nvidia.md           Python / CUDA 分层设计（驱动走 pacman、CUDA 走 pip wheel）
@@ -398,7 +438,7 @@
 │   └── dev-status.md              本文件
 ├── src/
 │   ├── index.ts                   入口 → 打开库 + 迁移 + startServer({registry, db})
-│   ├── app.ts                     组合根：createRegistry([packages, services, projects, ports, apps, desktops, unmanaged, storage])
+│   ├── app.ts                     组合根：createRegistry([packages, services, projects, ports, apps, desktops, unmanaged, unmanaged-services, storage])
 │   ├── core/
 │   │   ├── config.ts  types.ts  router.ts  routes.ts  registry.ts
 │   │   ├── context.ts（AppContext = registry + db）
@@ -407,6 +447,7 @@
 │   │   │               002_port_registry.sql（port_claim 扩展 + known_port 种子）
 │   │   │               003_desktop.sql（desktop 挂靠表：启动项 → 项目）
 │   │   │               004_unmanaged.sql（unmanaged 挂靠表：未托管软件 → 结论/用途/项目）
+│   │   │               005_unmanaged_service.sql（unmanaged_service 挂靠表：未托管服务 → 用途/启动方式/项目）
 │   │   ├── exec.ts（run/isSafeArg/isValidUnitName） format.ts  host.ts  fs.ts（只读目录浏览）
 │   │   ├── privileged.ts（特权助手客户端：agentAvailable/callAgent）
 │   │   ├── server.ts（HTTP + Host 校验 + 按方法分发 + JSON 体） static.ts
@@ -422,6 +463,8 @@
 │   │   │            —— .desktop 文件观察（复用 apps/desktop.ts，无表）
 │   │   ├── unmanaged/{index.ts, routes.ts, scan.ts（白名单扫描/归类）, model.ts（证据推导/归类）,
 │   │   │              store.ts（稀疏判断表仓储）, types.ts}
+│   │   ├── unmanaged-services/{index.ts, routes.ts, scan.ts（扫描/入口探测）, model.ts（运行态/组装）,
+│   │   │              store.ts（稀疏挂靠表仓储）, types.ts}
 │   │   └── storage/{index.ts, routes.ts, model.ts（lsblk/findmnt/du 解析；无表）, types.ts}
 │   └── helper/{README.md, actions.ts（动作白名单+argv）, agent.ts（root socket 服务）}
 ├── web/
@@ -431,11 +474,12 @@
 │                 projects.js, projects.css, ports.js, ports.css,
 │                 apps.js, apps.css, desktops.js, desktops.css,
 │                 unmanaged.js, unmanaged.css,
+│                 unmanaged-services.js, unmanaged-services.css,
 │                 storage.js, storage.css}
 ├── tests/{core.test.ts, db.test.ts, fs.test.ts, packages.test.ts, packages-graph.test.ts,
 │          services.test.ts, helper-agent.test.ts（助手端到端）,
 │          ports.test.ts, ports-registry.test.ts, projects.test.ts, apps.test.ts, desktops.test.ts,
-│          unmanaged.test.ts, storage.test.ts}
+│          unmanaged.test.ts, unmanaged-services.test.ts, storage.test.ts}
 └── deploy/{sysmgr.service（用户级）, sysmgr-agent.socket.in, sysmgr-agent.service.in,
             install-agent.sh（root 助手安装）}
 ```
@@ -456,6 +500,9 @@ desktops：`GET /api/desktops`（.desktop 原样清单 + 状态/原因）· `GET
 unmanaged：`GET /api/unmanaged/inventory`（实时扫描+归类）· `GET /api/unmanaged/item?path=…[&size=1]` ·
 `POST /api/unmanaged/verdict`（保留/待清理/撤销）· `POST /api/unmanaged/associate`（用途/归属）·
 `POST /api/unmanaged/register-project`（登记为项目）· `DELETE /api/unmanaged/record?path=…`
+unmanaged-services：`GET /api/unmanaged-services/inventory`（实时扫描+运行态判定）·
+`GET /api/unmanaged-services/item?path=…[&size=1]` ·
+`POST /api/unmanaged-services/associate`（用途/启动方式/归属）· `DELETE /api/unmanaged-services/record?path=…`
 storage：`GET /api/storage/disks`（**含 df 看不见的未挂载分区**）· `GET /api/storage/mounts`（用量，df 口径）·
 `GET /api/storage/usage?path=…[&limit=]`（一层目录占用，**慢**、同一时刻一次、超时给部分结果）
 
@@ -536,6 +583,13 @@ journalctl -u sysmgr-agent -f          # 助手日志
   **没碰 `core/`**（三个命令路径在模块内读 `SYSMGR_LSBLK`/`SYSMGR_FINDMNT`/`SYSMGR_DU`，
   以保住"加模块只改 `src/app.ts`"这条不变量）。详见决策 23 与 `docs/storage.md`。
   同轮产出一页实际勘探：[`docs/storage-audit-2026-10-16.md`](storage-audit-2026-10-16.md)。
+- [x] **unmanaged-services 模块（`~/Service` 下的未托管服务，2026-10-17）**：**全只读、只观察不启停**。
+  扫描 `~/Service` 一层；**怎么启动**（脚本 / 可执行 / npm scripts / compose）、**在不在跑**
+  （监听进程 `exe`+`cwd`）、**听什么端口**（`ss`）、以及 venv / 配置 / 依赖清单全部实时推导；
+  归类 `running` / `stopped` / `unknown`。稀疏挂靠表 `unmanaged_service`
+  （`note` / `start_hint` / `project_id`，迁移 005，schemaVersion 5）；
+  `GET inventory|item` + `POST associate` + `DELETE record`；前端服务表 + 状态筛选 + 详情对话框
+  （**大小按需**）。`~/Service` 已从 `unmanaged` 白名单**移交**本模块。详见决策 24 与 `docs/unmanaged-services.md`。
 - [ ] 端到端体验打磨：本地开浏览器实际点一遍（登记/编辑/删除、过滤、建议采纳、项目关联、
       应用指派、依赖图、**服务启停**、**未托管软件**）。
 - [ ] 可选：`unmanaged` 的 `~/Projects`、`~/Codes` 等位置**不**入白名单（那里归 `projects`）；
@@ -550,7 +604,7 @@ journalctl -u sysmgr-agent -f          # 助手日志
 - [x] `pnpm install` 后过一遍 `tsc --noEmit`（已通过，0 错误）。
 - [x] `git init`（**2026-10-16 夜班执行**）：`main` 存开工前基线，后续改动走
       `night/2026-10-17` 分支，一条一提交。见 `docs/night-shift-2026-10-17.md`。
-- [ ] Phase 3：新增更多只读模块（storage ✅ 已完成 / network / journal / hardware —— 按痛点排序）。
+- [ ] Phase 3：新增更多只读模块（storage ✅ / unmanaged-services ✅ 已完成 / network / journal / hardware —— 按痛点排序）。
 - [ ] （远期，非当前）web 终端：能力大，届时再评估。
 
 ## 关联上下文

@@ -39,7 +39,7 @@ sysmgr 用 **SQLite** 持久化"自己的领域数据"。通过 Node 内置的
 | **lookup 查找表** | `id, name UNIQUE, description` | 纯枚举/分类，基线模板**完全适用** | `tag` |
 | **entity 实体表** | 基线 **+ 领域强类型列** + 时间戳 | 有可查询/可约束的属性，**不能只有 name/desc** | `project`, `port_claim` |
 | **relation 关联表** | 复合主键 `(a_id, b_id)` | 规范化多对多；**无需** id/name/desc | `project_tag` |
-| **挂靠表** | `id, 自然键 UNIQUE, project_id → project` | 把"人给的关系"挂到**系统实体的自然键**上 | `port_claim`, `desktop`, `unmanaged` |
+| **挂靠表** | `id, 自然键 UNIQUE, project_id → project` | 把"人给的关系"挂到**系统实体的自然键**上 | `port_claim`, `desktop`, `unmanaged`, `unmanaged_service` |
 | **event 事件表** | `id, ts, type, payload…` | append-only，**不是** name/desc 形状 | `action_log`, `observation`（Phase 2） |
 | **键值** | `key PRIMARY KEY, value` | 设置项 | `setting` |
 
@@ -71,10 +71,16 @@ desktop(id PK, path UNIQUE, project_id → project.id, created_at, updated_at)
 unmanaged(id PK, path UNIQUE, verdict CHECK(verdict IN ('keep','cleanup')), note,
           project_id → project.id, created_at, updated_at)
                                      -- 用户的"未托管软件"判断（结论 / 用途 / 归属）
+
+-- 005_unmanaged_service.sql
+unmanaged_service(id PK, path UNIQUE, note, start_hint,
+                  project_id → project.id, created_at, updated_at)
+                                     -- 用户的"未托管服务"记录（用途 / 启动方式 / 归属）
 ```
 
 端口登记的设计（证据/结论分离、三态对账、推断）见 [ports.md](ports.md)；
-启动项归属的设计见 [apps.md](apps.md)；未托管软件的设计见 [unmanaged.md](unmanaged.md)。
+启动项归属的设计见 [apps.md](apps.md)；未托管软件的设计见 [unmanaged.md](unmanaged.md)；
+未托管服务的设计见 [unmanaged-services.md](unmanaged-services.md)。
 
 要点：
 
@@ -91,12 +97,19 @@ unmanaged(id PK, path UNIQUE, verdict CHECK(verdict IN ('keep','cleanup')), note
   路径 / 版本 / 入口 / 是否在跑全部实时推导。**自动保持稀疏**：三项全空时
   repository 直接**删行**，于是"撤销确认"就是"行消失"，不存在 `unknown` 这种值。
   见 [unmanaged.md](unmanaged.md) §5。
+- `unmanaged_service` 是 `unmanaged` 的**兄弟挂靠表**（自然键 = 服务目录的**绝对路径**）：
+  存 `note`（用途）、`start_hint`（**启动方式**，自动探测不到时人补）、`project_id`；
+  路径 / 入口 / 运行态 / 端口 / 配置 / 依赖清单全部实时推导。同样**自动保持稀疏**（三列全空删行）。
+  它只服务 `~/Service` 下的"未托管服务"，与 `unmanaged` 并列、互不引用。
+  见 [unmanaged-services.md](unmanaged-services.md) §5。
 - **表的归属**：`project`（+ `tag`/`project_tag`）归 **`projects` 模块**、`port_claim`（+ `known_port`）
-  归 **`ports` 模块**、`desktop` 归 **`apps` 模块**、`unmanaged` 归 **`unmanaged` 模块**。
+  归 **`ports` 模块**、`desktop` 归 **`apps` 模块**、`unmanaged` 归 **`unmanaged` 模块**、
+  `unmanaged_service` 归 **`unmanaged-services` 模块**。
   跨模块的归属写入统一走各模块自己的接口
   （ports 的 `POST /api/ports/associate`、apps 的 `POST /api/apps/assign`、
   unmanaged 的 `POST /api/unmanaged/register-project`），依赖保持单向、不成环
-  （`unmanaged → apps → ports → projects`、`desktops → apps`、`unmanaged → projects`）。
+  （`unmanaged → apps → ports → projects`、`desktops → apps`、`unmanaged → projects`、
+  `unmanaged-services → ports → projects`）。
 
 约定：
 
@@ -116,7 +129,7 @@ unmanaged(id PK, path UNIQUE, verdict CHECK(verdict IN ('keep','cleanup')), note
 - 迁移文件里**只放 DDL**。连接级 PRAGMA（WAL / foreign_keys…）在 `core/db.ts`
   打开连接时设置——它们不能在事务内执行。
 
-新增一次迁移：新建 `005_xxx.sql`，重启即自动应用；已应用版本会被跳过（幂等）。
+新增一次迁移：新建 `006_xxx.sql`，重启即自动应用；已应用版本会被跳过（幂等）。
 
 ---
 

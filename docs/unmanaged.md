@@ -32,11 +32,18 @@
 | `~/Projects` | `~/Projects/README.md` | 从**源码开发和使用**的项目 |
 | `~/build` | `~/build/README.md` | **构建 / 派生物**（删了能重建，不是软件） |
 
-`~/Software` 与 `~/Service` 是本模块的白名单扫描根 —— 它们是**同一类东西**
-（都是未托管软件），差别只在**消费者是谁**，而那与"该不该扫"无关。
+`~/Software` 是本模块的白名单扫描根。`~/Service` 曾是并列的第二个根，
+但 **2026-10-17 起已移交** `unmanaged-services` 模块（见下）——它是**同一类东西**
+（都是未托管软件，只差**消费者是谁**），但"给程序用的服务"要问的是
+"怎么启动 / 在不在跑 / 听什么端口"，与"留还是待清理"不是同一个问题。
 `~/Projects` 与 `~/build` **故意不在**白名单里：项目归 `projects` 模块
 （未托管模块不该伸手进去），`~/build` 里是可重建的派生物、**根本就不是软件**。
 所以"把东西从 `~/Software` 搬到 `~/Projects`"本身就是一次**分类声明**。
+
+> **移交说明**：`~/Service` 从 `defaultRoots()` 里删除后，本模块候选数与"未托管"数各减 **2**
+> （就是 `~/Service/{funasr,faster-whisper}`）——它们现在归
+> [unmanaged-services](unmanaged-services.md)。两个模块**并列、互不 import**，
+> 只共享同一条边界定义（判据 = 消费者是人还是别的程序）。
 
 ### 为什么不按目录名判断（本机的实测教训）
 
@@ -64,7 +71,7 @@
 
 | 根 | `kind` | 为什么 |
 |---|---|---|
-| `~/Software` `~/Service` `~/Applications` `~/apps` `~/opt` `/opt` | `dir` | 手工安装的惯例位置；只取**下一层子目录**。`~/Service` 是面向**其它软件**的那一格（见 §1），与 `~/Software` 同为扫描根 |
+| `~/Software` `~/Applications` `~/apps` `~/opt` `/opt` | `dir` | 手工安装的惯例位置；只取**下一层子目录**。`~/Service` 已移交 [unmanaged-services](unmanaged-services.md)（面向**别的软件**的服务，见 §1） |
 | `~/.local/bin` `~/bin` | `bin` | PATH 目录；取**顶层可执行文件/符号链接**（软件真正在哪，看链接目标） |
 | `~/Downloads` `~/Desktop` `~/Applications` `~/Software` | `appimage` | 顶层 `*.AppImage`（"下载完就没管过"的重灾区） |
 | `~/flutter-sdk` `~/Android` `~/SDK` `~/STM32Cube` `~/STM32CubeMX` | `self` | **根本身即软件**（下载解压出来的 SDK） |
@@ -98,13 +105,13 @@
 `python3.13`→uv、`tokio-console`→cargo。**链接目标自己就写明了"谁装的"**，
 这是可推导的事实，不需要人填。
 
-第 4 条（`venv`）为什么必要：`~/Service` 这类"面向软件"的目录里，很容易**直接摆着一个
+第 4 条（`venv`）为什么必要：`~/Software` 这类"面向软件"的目录里，很容易**直接摆着一个
 虚拟环境**（`~/Software/vllm_env` 就是）。虚拟环境的 `bin/` 入口脚本与 shebang
 **写死了绝对路径**，所以「把它移到 `~/Software` 去」对它**永远不是答案** ——
 它必须有自己的一格，否则会一直被当成"一份可以整理位置的未托管软件"。
 判据只看 `pyvenv.cfg`（名字不限：`.venv` / `venv` / `fwenv` / `vllm_env` …），
 且**隐藏项也算**（最常见的名字恰恰是 `.venv`）。
-另外，目录里**含有** venv 的会打「含虚拟环境」标记（`~/Service` 的两个条目都是这种），
+另外，目录里**含有** venv 的会打「含虚拟环境」标记（本机 `/opt/comfyui` 就是这种形态），
 但归类仍由上面的顺序决定 —— 标记只是事实，不是结论。
 
 > **实测坑（已修）**：`pacman -Qo` 对**目录**会打印带尾斜杠的路径
@@ -171,7 +178,7 @@ CREATE TABLE unmanaged (
 `sniffDir()` 会给出 `looksLikeSource`，命中标记（`.git`、`package.json`、`tsconfig.json`、
 `go.mod`、`Cargo.toml`、`pyproject.toml`、`README.md`+…）。
 
-**实测（2026-10-16 重测，57 个候选）**：`looksLikeSource=true` 的有 **7 个** ——
+**实测（2026-10-16 重测，当时 57 个候选）**：`looksLikeSource=true` 的有 **7 个** ——
 3 个是未托管候选，另 4 个已被 pacman 归位（`android-studio`、`comfyui`、`flutter`、
 `waydroid-script`）。后者无害：**归类顺序里 pacman 在前，启发式根本轮不到它们**。
 
@@ -226,32 +233,34 @@ unmanaged ──→ projects 读项目目录用于归类；写 project 表用于
 「登记为项目」是唯一的**跨模块写**，与 ports 模块"采纳项目建议"走的是同一条既有路径。
 登记后该路径立即被归类为 `project`，自动从未托管清单里退出。
 
-## 10. 本机实测现状（2026-10-16）
+## 10. 本机实测现状（2026-10-17）
 
-扫描耗时 **~100ms**（含 `pacman -Qo` 批量归属）。**57** 个候选（白名单加入 `~/Service` 之后）：
+扫描耗时 **~100ms**（含 `pacman -Qo` 批量归属）。**66** 个候选
+（`~/Service` 已于 2026-10-17 移交 [unmanaged-services](unmanaged-services.md)，其 2 个条目不再计入；
+对照 2026-10-16 的 57 个，多出来的主要是 `~/.local/bin` 里新出现的管理器入口）：
 
 | `kind` | 数量 | 说明 |
 |---|---|---|
-| `unmanaged` | **30** | 要你判断的就是这批 |
+| `unmanaged` | **28** | 要你判断的就是这批 |
 | `pacman` | 17 | 全是 `/opt` 下的 AUR 包（`android-studio` `flutter-bin` `comfyui` `linuxqq` …） |
-| `toolchain` | 9 | `~/.local/bin` 里的 npm / pipx / uv 入口 |
+| `toolchain` | 20 | `~/.local/bin` 里的 npm / pipx / uv / cargo 入口（2026-10-16 记的是 9 个） |
 | `linkfarm` | 1 | `~/Software/bin`（3 个符号链接的入口目录） |
-| `venv` | **0** | 本机没有"根的直接子项就是一个 venv"的情形。这条规则是给 `~/Service` 上的**护栏**：它的两个条目都是**含有** venv 的目录（打「含虚拟环境」标记），不是 venv 本身。全机 `containsVenv=true` 共 **3** 个：`~/Service/{funasr,faster-whisper}` 与 `/opt/comfyui`（后者是 pacman 包，标记只是信息） |
+| `venv` | **0** | 本机没有"根的直接子项就是一个 venv"的情形。这条规则是给"面向软件"的目录上的**护栏**（如 `~/Software/vllm_env`），不是 venv 本身。全机 `containsVenv=true` 共 **3** 个：`~/Service/{funasr,faster-whisper}`（已归 unmanaged-services）与 `/opt/comfyui`（后者是 pacman 包，标记只是信息） |
 | `project` | **0** | 本仓库自己已从 `~/Software` 搬到 `~/Projects`，而 `~/Projects` **不在白名单里** —— 按设计，项目归 `projects` 模块，`unmanaged` 不该伸手进去 |
 
 > 最后一行是这条边界的**活证据**：把 sysmgr 搬进 `~/Projects` 之后，它立刻从候选清单里
 > 消失了（候选数因此少了一个，`project` 归 0），而它本来也没被算进"未托管"。
 > **移到哪，决定了它归谁管。**
 
-30 个"未托管"里：`VSCode-linux-x64`（v1.140.0，从 `resources/app/package.json` 推出来）、
+28 个"未托管"里：`VSCode-linux-x64`（v1.140.0，从 `resources/app/package.json` 推出来）、
 `Godot`、`flutter-sdk`、`Android`、`Games`、`PVZ`、`wine`、`XunLei`、
 `~/Downloads` 里两个 AppImage（`ZCode-3.14.3`、`BaoFlashBrowser-1.1.1`）、
 `codebase-memory-mcp`（271 MB 单文件二进制）、`hermes` …
-以及 `~/Service` 的两个：`funasr`（5.9G）、`faster-whisper`（436M）——
-都是"目录里含有 venv"的形态（`FunASR/.git` + `.venv`、`fwenv` + `test.py`）。
+（原先把 `~/Service` 的两个 `funasr`（5.9G）、`faster-whisper`（436M）也算在这里，
+它们已在 2026-10-17 移交给 [unmanaged-services](unmanaged-services.md)。）
 
-**57 个候选里只有 1 个在运行**：`/opt/QQ`（归类 `pacman`）—— 也就是说
-**30 个"未托管"候选里此刻一个都没在运行**，"只看运行中"这个筛选在本机几乎是空的。
+**66 个候选里只有 1 个在运行**：`/opt/QQ`（归类 `pacman`）—— 也就是说
+**28 个"未托管"候选里此刻一个都没在运行**，"只看运行中"这个筛选在本机几乎是空的。
 这本身就是一条信息：**这台机器上正在跑的软件基本都是被管理的。**
 （`~/Projects/sysmgr` 自己也曾出现在这里 —— 它当时是唯一的 `project` 候选，
 **只看 `exe` 判会漏掉它**（`exe=/usr/bin/node`），正是靠 `cwd` 才认出来。见 §4。）

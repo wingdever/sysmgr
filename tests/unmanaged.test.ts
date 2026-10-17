@@ -426,9 +426,9 @@ test("默认白名单根：全部是绝对路径，且不含空项", () => {
   // ~/.local/bin 与 /opt 必须在内（"谁在管"最容易出错的两处）
   assert.ok(roots.some((r) => r.path === "/home/wing/.local/bin"));
   assert.ok(roots.some((r) => r.path === "/opt"));
-  // ~/Service 与 ~/Software 是同一类（未托管软件），只差消费者是人还是软件
   assert.ok(roots.some((r) => r.path === "/home/wing/Software" && r.kind === "dir"));
-  assert.ok(roots.some((r) => r.path === "/home/wing/Service" && r.kind === "dir"));
+  // ~/Service 已**移出**本模块：它是"未托管服务"，归 unmanaged-services 模块专门管
+  assert.equal(roots.some((r) => r.path === "/home/wing/Service"), false);
 });
 
 // ---------------------------------------------------------------------------
@@ -657,9 +657,10 @@ test("store：删除项目会解除归属，但保留结论与备注", () => {
 // 迁移
 // ---------------------------------------------------------------------------
 
-test("迁移 004：schemaVersion=4，unmanaged 表存在且 verdict 受 CHECK 约束", () => {
+test("迁移 004：unmanaged 表存在且 verdict 受 CHECK 约束", () => {
   const db = freshDb();
-  assert.equal(userVersion(db), 4);
+  // 迁移是累积的：应用全部迁移后版本是最新的（此时 005 已加入）
+  assert.ok(userVersion(db) >= 4);
   assert.ok(listTables(db).includes("unmanaged"));
 
   // verdict 只允许 keep/cleanup；NULL 合法（只存了备注）

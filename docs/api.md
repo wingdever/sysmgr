@@ -88,9 +88,9 @@
 ```json
 {
   "path": "/home/wing/.local/share/sysmgr/sysmgr.db",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "tables": ["desktop", "known_port", "port_claim", "project", "project_tag",
-             "setting", "tag", "unmanaged"]
+             "setting", "tag", "unmanaged", "unmanaged_service"]
 }
 ```
 
@@ -832,6 +832,101 @@ systemd 单元清单（**实时**，不落库）。`scope=all`（默认）时合
 清除该路径的记录（结论 / 备注 / 归属一起清），返回 `{ "deleted": true }`。
 
 - **不做存在性校验**（`path` 仍需绝对、无 `..`）：给"目录已经被我删了、只剩记录"的收尾用。
+
+---
+
+# unmanaged-services 模块
+
+> 一个页面回答：**`~/Service` 下有哪些 systemd 不管的常驻服务、怎么启动、在不在跑、
+> 听什么端口、配置在哪、我记过没有。**
+> 设计（边界、入口探测、运行态、为什么只读观察）见 [unmanaged-services.md](unmanaged-services.md)。
+
+**只读观察**：本模块**不启停服务**、**不声明任何 `requiresRoot` 动作**；
+唯一的写操作是往自己的 SQLite 记"用户知识"（用途 / 启动方式 / 归属）。
+
+**所有路径都用查询参数传**（候选都是含 `/` 的绝对路径）。
+`path` 必须**绝对**、不含 `..`、长度 ≤ 500、**当前存在且是目录**：
+格式不合法 → `400`；路径不存在 / 不是目录 → `404`。
+
+`state` 取值与含义：
+
+| `state` | 含义 |
+|---|---|
+| `running` | 此刻有进程在跑（`exe` 或 `cwd` 落在服务目录内） |
+| `stopped` | 没在跑，但探测到了启动入口（脚本 / 可执行 / npm 脚本 / compose 文件） |
+| `unknown` | 没在跑、也没探测到启动入口 —— 需要你亲眼看看 |
+
+## GET /api/unmanaged-services/inventory
+
+服务清单：**实时扫描 + 现场判定 + 库里用户知识**，外加统计与扫描范围。
+
+```json
+{
+  "home": "/home/wing",
+  "stats": { "total": 2, "running": 0, "stopped": 2, "unknown": 0,
+             "pending": 2, "recorded": 0 },
+  "roots": [
+    { "path": "/home/wing/Service", "label": "~/Service", "kind": "dir", "exists": true }
+  ],
+  "warnings": [],
+  "items": [
+    {
+      "path": "/home/wing/Service/funasr",
+      "name": "funasr",
+      "state": "stopped",
+      "reason": "未在运行，但探测到 1 个可能的启动入口 —— 需要时可手动启动",
+      "running": false,
+      "ports": [],
+      "entrypoints": [
+        { "path": "test_openai_api.py", "kind": "python",
+          "command": "python test_openai_api.py", "likely": true }
+      ],
+      "sample": ["FunASR", "requirements.lock.txt", "test_openai_api.py"],
+      "entries": 3,
+      "runtime": { "hasVenv": true, "venvs": [".venv"] },
+      "configs": [],
+      "manifests": ["requirements.lock.txt"],
+      "note": "",
+      "startHint": "",
+      "projectId": null,
+      "projectName": null,
+      "recorded": false
+    }
+  ]
+}
+```
+
+- `entrypoints`：`{path, kind, command, likely}`；`kind` = `shell` | `python` | `npm` | `docker` | `exec`；
+  `command` 只是**提示**（⛔ 本模块**绝不执行**任何东西），`likely` 是"名字像入口"的弱信号。
+- `runtime`：`hasVenv` + `venvs`（虚拟环境相对路径）。
+- `configs` / `manifests`：顶层配置文件与依赖清单（**事实**，不是结论）。
+- `running` / `ports`：由监听进程的 `exe` **与 `cwd`** 判定（解释型服务只能靠 `cwd`）。
+- `recorded` = 库里有行（即 `note` / `startHint` / `projectId` 任一非空）。
+- `stats.pending` = 还没做任何记录的数量。**大小不在这里**，见单项详情。
+
+## GET /api/unmanaged-services/item?path=<绝对路径>[&size=1]
+
+单项详情。`size=1` 时才**现场算**占用空间（`du -s --block-size=1`，服务目录可能要几秒）。
+
+- `path` 不是**本次扫描到的候选** → `404`。
+- 返回 `{ "item": {…}, "sizeBytes": 6328258560, "nameClashProjects": [] }`。
+- `nameClashProjects`：名字或目录名相同的**别的**项目（提醒"这服务也许就是从那个项目来的"）。
+
+## POST /api/unmanaged-services/associate
+
+记录**用途备注** / **启动方式** / **归属项目**（省略的字段保持原值）。
+
+- 请求体：`{ "path": "…", "note": "ASR 服务", "startHint": "python test_openai_api.py", "projectId": 3 }`。
+- 返回 `{ "record": { "id": 1, "path": "…", "note": "…", "startHint": "…",
+  "projectId": null, "createdAt": …, "updatedAt": … } }`。
+- 三列（备注 / 启动方式 / 归属）**全空时该行自动删除**，返回 `{ "record": null }`。
+- `projectId` 为 `null` 解除归属；项目不存在 → `404`；格式不合法 → `400`。
+
+## DELETE /api/unmanaged-services/record?path=<绝对路径>
+
+清除该路径的记录，返回 `{ "deleted": true }`。
+
+- **不做存在性校验**（`path` 仍需绝对）：给"目录已经被我删了、只剩记录"的收尾用。
 
 ---
 

@@ -6,6 +6,7 @@ import { appsModule } from "./modules/apps/index.ts";
 import { desktopsModule } from "./modules/desktops/index.ts";
 import { servicesModule } from "./modules/services/index.ts";
 import { unmanagedModule } from "./modules/unmanaged/index.ts";
+import { unmanagedServiceModule } from "./modules/unmanaged-services/index.ts";
 import { storageModule } from "./modules/storage/index.ts";
 
 /**
@@ -20,6 +21,7 @@ export const registry = createRegistry([
   appsModule,
   desktopsModule,
   unmanagedModule,
+  unmanagedServiceModule,
   storageModule,
   // 未来: networkModule, journalModule, ...
 ]);

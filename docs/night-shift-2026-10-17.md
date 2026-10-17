@@ -29,6 +29,8 @@
 
 四个提交，一条一件事：
 
+> 说明：①~⑥ 为夜班定稿时的提交；⑦ 是在本报告定稿**之后**补做的模块，随本提交一并落库。
+
 ### ① `65d76ab` baseline — 给仓库兜底（P0）
 `git init -b main` + 基线提交（115 文件，**不含 `node_modules`**）+ 建分支 `night/2026-10-17`。
 **验证**：`git log` 有基线；`git status` 干净那一刻即"今晚开工前的原样"。
@@ -90,6 +92,26 @@ desktop 解析 176/63ms→**194/~70ms**、单元 880(501/379)→**875(501/374)**
 ### ⑥（本节所在提交）本报告定稿
 **验证**：文档内链全解析。
 
+### ⑦（报告定稿**之后**追加，本提交）`unmanaged-services` 模块 — `~/Service` 下的未托管服务
+把 `~/Service` 从 `unmanaged` 的扫描白名单里**移交**给新模块（判据是"消费者是谁"：
+`~/Software` 是给人用的 → `unmanaged`；`~/Service` 是给**别的程序**用的 → 本模块）。
+新模块**全只读、只观察不启停**：
+
+- `GET /api/unmanaged-services/{inventory,item}` + `POST .../associate` + `DELETE .../record`；
+- 「在跑吗」→ 监听进程的 `exe` **与** `cwd` 现场判定（解释型服务靠 `exe`，直接跑脚本的靠 `cwd`）；
+  「怎么启动」→ 顶层脚本 / 可执行 / `package.json` scripts / compose 文件现场探测；
+  两条都拿不到 → `unknown`（不硬猜）；
+- ⛔ **绝不执行任何东西**（不跑 `<bin> --version`、不解析脚本内容）；不声明任何 `requiresRoot`
+  （`~/Service` 的启动方式千差万别，没有 `systemctl` 那样统一可逆的控制面）；
+- 稀疏挂靠表 `unmanaged_service(path → note/start_hint/project_id)`，三列全空即删行；
+  迁移 `005_unmanaged_service.sql`（schemaVersion → **5**）；仍只改 `src/app.ts` 注册，不碰 `core/`。
+
+**验证**：`tsc --noEmit` 干净；`node --test tests/` **151 → 172 全通过**（新模块 21 个 + 原 `unmanaged` 用例改 1）；
+实测 `unmanaged` 候选 **68 → 66**、未托管 **30 → 28**（差的正是 `~/Service/{funasr,faster-whisper}`）；
+本模块现测 **2 个、全 `stopped`**（`funasr`：`python test_openai_api.py`、5.9 GiB；
+`faster-whisper`：`python test.py`、436 MiB）。
+> ⚠️ 同样**要重启才生效**：`systemctl --user restart sysmgr.service` 后新页与新接口才出现。
+
 ## 2. 改了什么（仓库**以外**，不被 git 记录，所以逐条列出）
 
 `~/` 下六份 README 与配置**今晚允许改**；我改的都是**事实性**内容，逐条 before → after：
@@ -100,8 +122,10 @@ desktop 解析 176/63ms→**194/~70ms**、单元 880(501/379)→**875(501/374)**
 | `~/readme.md` | `~/Service` **6.4G** | **6.1G** | 实测 |
 | `~/readme.md` | funasr **6.0G** | **5.9G** | 实测 |
 | `~/readme.md` | （无此行） | 新增一行：**磁盘/未挂载分区/谁在吃盘 → 「磁盘与存储」页** | 今晚新增了该模块 |
+| `~/readme.md` | 页面清单无「未托管服务」 | 新增一行：**`~/Service` 下的未托管服务 → 「未托管服务」页** | 本提交新增了该模块 |
 | `~/Software/README.md` | 归类列表缺 `venv` | kinds 补上 **`venv`** | 扫描规则早已支持，文档漏了 |
 | `~/Service/README.md` | funasr **6.0G** | **5.9G** | 实测 |
+| `~/Service/README.md` | 「与 sysmgr 的关系」指向「未托管软件」页 | 改指**独立的「未托管服务」模块**（只读观察，不许启停） | 本提交把 `~/Service` 移交给该模块 |
 | `~/Projects/README.md` | "只有 `asr` 是 git 检出" | "**`asr` 与 `sysmgr`**"（后者今晚 `git init`） | 今晚的事实 |
 
 > **没有**给这些文档再添新数字（数字当场就过期 —— 这正是今晚审计的教训）。
