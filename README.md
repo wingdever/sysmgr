@@ -11,7 +11,8 @@ Arch Linux 的 **系统管理 Web 控制台**：核心（core）+ 插件式功�
 > `desktops`（.desktop 文件观察：全部条目 + 为何未进应用）、
 > `unmanaged`（pacman 之外的软件）、
 > `unmanaged-services`（`~/Service` 下 systemd 不管的常驻服务：怎么启动 / 在不在跑 / 听什么端口）、
-> `storage`（磁盘 / 分区 / **未挂载分区** / 挂载点 / 目录占用）。
+> `storage`（磁盘 / 分区 / **未挂载分区** / 挂载点 / 目录占用）、
+> `processes`（本机进程：谁在跑 / 吃多少 CPU·内存 / 父子关系；只读观察）。
 
 ## 快速开始
 
@@ -73,6 +74,7 @@ modules/       功能模块（插件）
   unmanaged/   pacman 之外的软件（白名单有界扫描；只落"保留/待清理/用途/归属"四样）
   unmanaged-services/  ~/Service 下未托管服务（怎么启动 / 在不在跑 / 听什么端口；只读观察）
   storage/     磁盘/分区/挂载/目录占用（全只读；含 df 看不见的**未挂载分区**；无表）
+  processes/   本机进程（列表 / 进程树 / 详情；只读观察，无表）
 helper/        特权执行器（root；unix socket + 白名单动作，socket 激活、空闲退出）
 web/           前端外壳 + 各模块视图（/modules/<id>.js，自带 <id>.css）
 ```
@@ -131,16 +133,18 @@ sysmgr/
 │   │   │   └── index.ts / routes.ts / scan.ts（扫描/归类）/ model.ts / store.ts / types.ts
 │   │   ├── unmanaged-services/ 模块：~/Service 下的未托管服务（入口探测 + 运行态；只读观察）
 │   │   │   └── index.ts / routes.ts / scan.ts（扫描/入口探测）/ model.ts / store.ts / types.ts
-│   │   └── storage/          模块：磁盘/分区/挂载/目录占用（全只读，无表）
-│   │       └── index.ts / routes.ts / model.ts（lsblk/findmnt/du 解析）/ types.ts
+│   │   ├── storage/          模块：磁盘/分区/挂载/目录占用（全只读，无表）
+│   │   │   └── index.ts / routes.ts / model.ts（lsblk/findmnt/du 解析）/ types.ts
+│   │   └── processes/        模块：本机进程（列表/树/详情；全只读，无表）
+│   │       └── index.ts / routes.ts / model.ts（/proc 解析）/ types.ts
 │   └── helper/               特权执行器（root）：actions.ts（白名单）+ agent.ts（socket 服务）
 ├── web/
 │   ├── index.html            外壳
 │   ├── app.js                导航 + 模块视图动态加载
 │   ├── lib.js                前端共享工具（api/apiSend/el/loadStyle…）
 │   ├── styles.css            共享设计原语
-│   └── modules/              各模块视图（overview/…/services/apps/desktops/unmanaged/unmanaged-services/storage，含各自 .css）
-├── tests/                    node:test（core + db + packages(+graph) + services + helper(端到端) + ports + projects + apps + desktops + unmanaged + unmanaged-services + storage）
+│   └── modules/              各模块视图（overview/…/services/apps/desktops/unmanaged/unmanaged-services/storage/processes，含各自 .css）
+├── tests/                    node:test（core + db + packages(+graph) + services + helper(端到端) + ports + projects + apps + desktops + unmanaged + unmanaged-services + storage + processes）
 ├── deploy/                   sysmgr.service（用户级）+ sysmgr-agent.{socket,service}.in + install-agent.sh
 ├── tools/                    运维小工具（不进运行时）：dedupe-hardlink.mjs（内容相同即硬链接，默认 dry-run）
 └── docs/
@@ -154,6 +158,7 @@ sysmgr/
     ├── unmanaged.md          pacman 之外的软件：白名单扫描、归类、只落判断
     ├── unmanaged-services.md ~/Service 下的未托管服务：边界、入口探测、运行态、只读观察
     ├── storage.md            磁盘/分区/挂载/目录占用：三条命令、口径、为什么无表
+    ├── processes.md          本机进程：/proc 口径、CPU% 的坑、只读不结束
     ├── storage-audit-2026-10-16.md  家目录存储勘探（一次性快照 + 提案）
     ├── python-nvidia.md      Python / CUDA 分层设计：为什么 CUDA 走 pip wheel、去重天花板在哪
     ├── security.md           权限模型、特权执行器、威胁面
@@ -172,6 +177,7 @@ sysmgr/
 - pacman 之外的软件（未托管）：[docs/unmanaged.md](docs/unmanaged.md)
 - `~/Service` 下的未托管服务（只读观察）：[docs/unmanaged-services.md](docs/unmanaged-services.md)
 - 磁盘与存储（含未挂载分区、目录占用）：[docs/storage.md](docs/storage.md)
+- 本机进程（列表 / 进程树 / 详情，只读观察）：[docs/processes.md](docs/processes.md)
 - 家目录存储勘探（一次性快照 + 提案）：[docs/storage-audit-2026-10-16.md](docs/storage-audit-2026-10-16.md)
 - Python / CUDA 分层设计（为什么 CUDA 走 pip wheel）：[docs/python-nvidia.md](docs/python-nvidia.md)
 - 安全与权限模型：[docs/security.md](docs/security.md)
@@ -183,7 +189,8 @@ sysmgr/
   `desktops` + `unmanaged` + SQLite 持久化地基。
 - **Phase 2（进行中）** 写操作：`services` 已接入（user 范围免 root 直接执行；
   system 范围经 root 特权助手）。其余特权动作（`packages.*`、`ports.kill`）仍只是声明。
-- **Phase 3（已开始）** 更多模块：`storage`、`unmanaged-services` **已完成**（均全只读）；
+- **Phase 3（已开始）** 更多模块：`storage`、`unmanaged-services`、`processes`
+  **已完成**（均全只读）；
   `network`、`journal`、`hardware`…按痛点排序。
 
 > ⛔ **范围约束**：暂不实现安全/鉴权/保密类功能（CSRF、会话、审计等），按"无恶意攻击"假设推进。

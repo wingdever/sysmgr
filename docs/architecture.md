@@ -38,8 +38,10 @@ src/
 │   ├── ports/             功能模块：监听端口 + 端口登记
 │   ├── apps/              功能模块：应用聚合视图（desktop + 端口，仅一张挂靠表）
 │   ├── desktops/          功能模块：.desktop 文件观察（原样清单 + 为何未进应用）
-│   └── unmanaged/         功能模块：pacman 之外的软件（白名单有界扫描 + 稀疏判断表）
-├── modules/unmanaged-services/ 功能模块：~/Service 下的未托管服务（入口探测 + 运行态；只读观察）
+│   ├── unmanaged/         功能模块：pacman 之外的软件（白名单有界扫描 + 稀疏判断表）
+│   ├── unmanaged-services/ 功能模块：~/Service 下的未托管服务（入口探测 + 运行态；只读观察）
+│   ├── storage/           功能模块：磁盘 / 分区 / 挂载 / 目录占用（全只读，无表）
+│   └── processes/         功能模块：本机进程（列表 / 树 / 详情；全只读，无表）
 └── helper/                特权执行器（root）：actions.ts（白名单）+ agent.ts（socket 服务）
 ```
 
@@ -95,6 +97,8 @@ interface Module {
   `unmanaged-services` 读 `ports` 的监听进程做"运行态"判定、读 `projects` 做同名提醒，
   依赖链为 **`unmanaged-services → ports → projects`**（与 `unmanaged` 并列，彼此不 import）——
   它只看 `~/Service`，`~/Service` 已从 `unmanaged` 白名单移出，由它专门接管。
+  `processes` 读 `ports` 的监听进程，用于在**单进程详情**里显示"它在听哪个端口"，
+  依赖链为 **`processes → ports`**（`ports` 不认识 `processes`，单向无环）。
 
 ## 4. 请求数据流
 
@@ -202,6 +206,10 @@ pacman / du / journalctl …（只读）
 - `storage`：**磁盘 / 分区 / 挂载 / 目录占用**——`lsblk`（**含 `df` 看不见的未挂载分区**）
   + `findmnt`（用量，按 `df` 口径算）+ `du`（目录占用，**按需**、只一层、不跨文件系统）。
   **全只读、无表、无特权**；不猜磁盘健康度（详见 [storage.md](storage.md)）。
+- `processes`：**本机进程**——`/proc`（+ `/etc/passwd`）实时读，给出列表（排序 / 筛选）、
+  **进程树**（父子关系）、**单进程详情**（命令行 / 工作目录 / 监听端口 / 祖先 / 子进程）。
+  CPU% 是**生命周期平均**（同 `ps` 默认口径）。**全只读、无表、无特权、不结束任何进程**
+  （详见 [processes.md](processes.md)）。
 - 不引入 root，可安全常驻。
 
 > 术语澄清：端口登记写的是**本机 SQLite**（无需 root），属于"自己的领域数据"；
@@ -224,6 +232,7 @@ pacman / du / journalctl …（只读）
 ### Phase 3 · 更多模块
 - `storage`（**已完成**：磁盘/分区/挂载/目录占用，全只读；**不做** SMART——那要 root）、
   `unmanaged-services`（**已完成**：`~/Service` 下的未托管服务，全只读、只观察不启停）、
+  `processes`（**已完成**：本机进程，全只读、只观察不结束）、
   `network`（接口/端口/防火墙）、
   `journal`（日志）、`hardware`（温度/风扇）——按**这台机器真实的痛点**排序。
 - 是否提供 **web 终端**：威力大、**留到最后**再评估（安全类措施当前不在范围内）。

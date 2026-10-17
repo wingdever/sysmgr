@@ -411,6 +411,42 @@
       `POST /api/unmanaged-services/associate` + `DELETE /api/unmanaged-services/record`。
       详见 `docs/unmanaged-services.md`。
 
+25. **processes 模块：本机进程（2026-10-17）**：新增模块，回答"这台机器上**现在有哪些进程**、
+   谁起了谁、吃多少 CPU / 内存"。**全只读、无表、无特权、不结束任何进程**。
+   - **数据源是 `/proc`**（+ `/etc/passwd`）：清单来自数字目录名，状态 / 父 pid / CPU 时间 /
+     线程 / 启动时刻来自 `stat`，属主 / 内存来自 `status`，命令行来自 `cmdline`；
+     `exe` / `cwd` **只在点开详情时**读（列表不为 440 个进程做无谓的链接解析）；
+     监听端口**复用 `ports` 模块**的 `ss` 快照。唯一的命令是 `getconf CLK_TCK`（本机 100，
+     拿不到退回 100），且结果缓存。
+   - **进程是短命的，所以连表都不建**（区别于所有"挂靠表"模块）：下一秒 pid 集合就变了，
+     给进程加备注会挂到已消失的 pid 上。因此**连迁移都没有**（schema 仍停在第 5 版）。
+     与 `docs/database.md` §1"系统状态实时查、用户知识才落库"一脉相承。
+   - **CPU% 的坑（写进口径）**：`/proc/<pid>/stat` 只有**累计** CPU 时间，单次读取只能给
+     **生命周期平均**（`已消耗 CPU 秒 ÷ 已运行秒 × 100`，同 `ps aux` 默认口径），
+     **不是瞬时值**；多线程进程**可以 > 100%**（各线程加总，实测一个 node 进程 140%）。
+     界面**如实标注**，不假装是瞬时采样。
+   - **`stat` 的解析坑**：`comm` 可含空格 / 括号（`Web Content`、`(node) foo`），
+     所以先按**最后一个 `)`** 切，不能 `split(" ")`。内存走 `status` 的 `VmRSS`
+     （直接是 kB，**不必知道页大小**，比 `statm` 少一个假设）。启动时刻由 `uptime` 反推。
+   - **三种看法**：列表（按 CPU/内存/PID/名称/启动时间排序，搜 PID/名称/命令行/用户、
+     按用户筛选、隐藏内核线程、只看本人）、**进程树**（父子关系，筛选对树同样生效）、
+     **单进程详情**（命令行 / 工作目录 / 可执行文件 / 监听端口 / 祖先链 / 直接子进程，
+     pid 可点继续追）。一次拉全量、前端排序筛选，避免每次点一下都扫一遍 `/proc`。
+     可选 3s 自动刷新（页面离开靠 `panel.isConnected` 自检停止 —— `app.js` 无卸载钩子）。
+   - **为什么不结束进程**：不可逆的写操作 + 非本人进程要特权，落进特权助手范围；
+     与 `unmanaged`"不替你删文件"、`unmanaged-services`"不启停服务"同源 ——
+     **不可逆 / 不统一的动作，决定权留给人**。所以本模块**零 `POST`、零 `requiresRoot`**。
+   - **权限边界照实**：非本人进程的 `exe` / `cwd` 常为 `null`（本机 pid 1 就是），
+     `hidepid=2` 时甚至看不到别人的 pid；不猜、不兜底。⚠️ 仍**不要**加挂载命名空间加固
+     （同 `docs/security.md` §6.2 的红线）。
+   - **依赖方向**：`processes → ports`（详情取监听进程），比 `ports` 更浅，仍单向无环。
+     没碰 `core/`（保住"加模块只改 `src/app.ts`"的不变量）。
+   - 测试：`tests/processes.test.ts` **19 个**（总数 172 → **191**）。
+     新增接口 `GET /api/processes/{list,item}`。详见 `docs/processes.md`。
+   - **本机实测**：一次 `listProcesses()` **~11ms / ~440 个进程**，其中约 **290 个是内核线程**
+     （约三分之二 —— 界面默认标灰、可隐藏）；`clk_tck=100`。采样还捞到 **3 个僵尸**
+     （speech-dispatcher 遗留），只占 pid 表项、不占 CPU/内存，**如实列出不报警**。
+
 ## 文件结构（现状）
 
 ```
@@ -422,7 +458,7 @@
 │   └── dedupe-hardlink.mjs        内容相同即硬链接（默认 dry-run，--apply 才动手）
 ├── docs/
 │   ├── architecture.md            分层、模块契约、数据流、新增模块步骤、路线图
-│   ├── api.md                     Core + packages + services + projects + ports + apps + desktops + unmanaged + storage 的 API 规范
+│   ├── api.md                     Core + packages + services + projects + ports + apps + desktops + unmanaged + unmanaged-services + storage + processes 的 API 规范
 │   ├── database.md                SQLite：存什么/表原型/schema/迁移
 │   ├── ports.md                   端口登记：证据/结论分离、三态对账、推断
 │   ├── apps.md                    应用聚合：主体 × 界面面、Exec 解析、归并、v1 零存储
@@ -431,6 +467,7 @@
 │   ├── unmanaged.md               pacman 之外的软件：白名单扫描、归类、只落判断
 │   ├── unmanaged-services.md      ~/Service 下的未托管服务：边界、入口探测、运行态、只读观察
 │   ├── storage.md                 磁盘/分区/挂载/目录占用：三条命令、df 口径、为什么无表
+│   ├── processes.md               本机进程：/proc 口径、CPU% 的坑、只读不结束
 │   ├── storage-audit-2026-10-16.md 家目录存储勘探（一次性快照 + 提案）
 │   ├── python-nvidia.md           Python / CUDA 分层设计（驱动走 pacman、CUDA 走 pip wheel）
 │   ├── security.md                权限模型、特权执行器（已实现）、威胁面
@@ -438,7 +475,7 @@
 │   └── dev-status.md              本文件
 ├── src/
 │   ├── index.ts                   入口 → 打开库 + 迁移 + startServer({registry, db})
-│   ├── app.ts                     组合根：createRegistry([packages, services, projects, ports, apps, desktops, unmanaged, unmanaged-services, storage])
+│   ├── app.ts                     组合根：createRegistry([packages, services, projects, ports, apps, desktops, unmanaged, unmanaged-services, storage, processes])
 │   ├── core/
 │   │   ├── config.ts  types.ts  router.ts  routes.ts  registry.ts
 │   │   ├── context.ts（AppContext = registry + db）
@@ -465,7 +502,8 @@
 │   │   │              store.ts（稀疏判断表仓储）, types.ts}
 │   │   ├── unmanaged-services/{index.ts, routes.ts, scan.ts（扫描/入口探测）, model.ts（运行态/组装）,
 │   │   │              store.ts（稀疏挂靠表仓储）, types.ts}
-│   │   └── storage/{index.ts, routes.ts, model.ts（lsblk/findmnt/du 解析；无表）, types.ts}
+│   │   ├── storage/{index.ts, routes.ts, model.ts（lsblk/findmnt/du 解析；无表）, types.ts}
+│   │   └── processes/{index.ts, routes.ts, model.ts（/proc 解析；无表）, types.ts}
 │   └── helper/{README.md, actions.ts（动作白名单+argv）, agent.ts（root socket 服务）}
 ├── web/
 │   ├── index.html  app.js（导航+视图动态 import） lib.js（api/apiSend/el/…） styles.css
@@ -475,11 +513,12 @@
 │                 apps.js, apps.css, desktops.js, desktops.css,
 │                 unmanaged.js, unmanaged.css,
 │                 unmanaged-services.js, unmanaged-services.css,
-│                 storage.js, storage.css}
+│                 storage.js, storage.css,
+│                 processes.js, processes.css}
 ├── tests/{core.test.ts, db.test.ts, fs.test.ts, packages.test.ts, packages-graph.test.ts,
 │          services.test.ts, helper-agent.test.ts（助手端到端）,
 │          ports.test.ts, ports-registry.test.ts, projects.test.ts, apps.test.ts, desktops.test.ts,
-│          unmanaged.test.ts, unmanaged-services.test.ts, storage.test.ts}
+│          unmanaged.test.ts, unmanaged-services.test.ts, storage.test.ts, processes.test.ts}
 └── deploy/{sysmgr.service（用户级）, sysmgr-agent.socket.in, sysmgr-agent.service.in,
             install-agent.sh（root 助手安装）}
 ```
@@ -505,6 +544,8 @@ unmanaged-services：`GET /api/unmanaged-services/inventory`（实时扫描+运�
 `POST /api/unmanaged-services/associate`（用途/启动方式/归属）· `DELETE /api/unmanaged-services/record?path=…`
 storage：`GET /api/storage/disks`（**含 df 看不见的未挂载分区**）· `GET /api/storage/mounts`（用量，df 口径）·
 `GET /api/storage/usage?path=…[&limit=]`（一层目录占用，**慢**、同一时刻一次、超时给部分结果）
+processes：`GET /api/processes/list`（全机进程 + 统计 + 排行榜）·
+`GET /api/processes/item?pid=…`（详情：exe/cwd/监听端口/祖先/子进程）
 
 > 服务器按 **`(method, path)` 分发**：读用 GET，写用 POST/DELETE。
 > 写操作分两类：**改本机 SQLite**（projects/ports/apps/unmanaged 的登记，无需特权）；

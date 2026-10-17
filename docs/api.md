@@ -1012,3 +1012,71 @@ systemd 单元清单（**实时**，不落库）。`scope=all`（默认）时合
   （一层子项互不重叠，相加**就是**合计，不是估算）。
 - 已有一次在跑时再次请求 → **`409`**。
 
+---
+
+# processes（本机进程）
+
+只读模块，**无表、无写操作、无特权**。数据源是 `/proc` + `/etc/passwd`（详情另用 `ss`）。
+列表一次给全量，排序 / 筛选 / 组树交给前端。详见 [processes.md](processes.md)。
+
+## GET /api/processes/list
+
+全机进程快照 + 汇总 + 两个排行榜。
+
+```json
+{
+  "host": { "cpus": 20, "loadAvg": [1.2, 1.0, 0.9], "memTotalBytes": 8093634560,
+            "uptimeSec": 1234567, "selfUid": 1000, "selfUser": "wing",
+            "sampledAtMs": 1792223479879 },
+  "stats": { "total": 437, "running": 1, "sleeping": 287, "zombie": 3,
+             "uninterruptible": 1, "kernelThreads": 292, "users": 9 },
+  "topCpu": { "pid": 1438616, "name": "node-MainThread",
+              "command": "node src/index.ts", "value": 12.3 },
+  "topMem": { "pid": 1373790, "name": "qoderclicn",
+              "command": "/home/wing/.local/bin/qoderclicn", "value": 663420928 },
+  "items": [
+    { "pid": 1, "ppid": 0, "name": "systemd", "uid": 0, "user": "root",
+      "state": "S", "stateLabel": "睡眠", "cpuPercent": 0.1, "memPercent": 0.13,
+      "rssBytes": 10633216, "vszBytes": 121740288, "threads": 1,
+      "startedAtMs": 1792100000000, "elapsedSec": 123456,
+      "exe": null, "cwd": null,
+      "cmdline": "/usr/lib/systemd/systemd --system",
+      "command": "/usr/lib/systemd/systemd --system", "kernelThread": false }
+  ]
+}
+```
+
+- `cpuPercent` 是**进程生命周期平均**（`已消耗 CPU 秒 ÷ 已运行秒 × 100`），
+  **同 `ps aux` 的默认口径**，**不是瞬时值**；多线程进程**可以 > 100%**（各线程加总）。
+- `memPercent` = `rssBytes / memTotalBytes`；`rssBytes` 来自 `/proc/<pid>/status` 的 `VmRSS`。
+- `kernelThread`：无 `cmdline` 且非僵尸（命令显示为 `[comm]`）。本机约**三分之二是内核线程**。
+- `exe` / `cwd` 在**列表里恒为 `null`**（只在详情里读，见下）。
+- `topCpu` / `topMem` 在对应值全为 0 时为 `null`（避免显示 0% 的"冠军"）。
+- `selfUid` / `selfUser` 是 sysmgr 自己所在用户，供前端"只看我的进程"。
+
+## GET /api/processes/item?pid=<正整数>
+
+单进程详情，比列表多出 `exe` / `cwd` / 监听端口 / 祖先链 / 直接子进程。
+
+```json
+{
+  "item": { "pid": 964152, "ppid": 1, "name": "node-MainThread",
+            "cpuPercent": 3.2, "kernelThread": false,
+            "exe": "/usr/bin/node", "cwd": "/home/wing/Projects/sysmgr",
+            "cmdline": "node src/index.ts", "command": "node src/index.ts" },
+  "ports": [ { "port": 5180, "protocol": "tcp", "scope": "loopback" } ],
+  "ancestry": [ { "pid": 1105551, "name": "systemd", "command": "/usr/lib/systemd/systemd",
+                  "relation": "parent" } ],
+  "children": [ { "pid": 964200, "name": "node", "command": "node worker.js",
+                  "relation": "child" } ]
+}
+```
+
+- `pid` 必须是 **1..4194304**（Linux `pid_max`）的整数，否则 `400`；进程不存在 → `404`。
+- `exe` / `cwd`：读不到（非本人进程 / 内核线程）时为 `null`——**照实留空，不猜**。
+- `ports`：该 pid 正在监听的端口（复用 `ports` 模块的 `ss` 快照）；`scope` 含义见
+  [ports.md](ports.md)。
+- `ancestry` 从**直接父进程**一路到 init；`children` 是**直接**子进程（不是整棵子树）。
+- ⚠️ 本模块**没有**任何写端点（不结束 / 不暂停进程）——见 processes.md §6。
+
+

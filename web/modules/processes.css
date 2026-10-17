@@ -1,0 +1,314 @@
+/* processes 模块专属样式（进程列表 / 树 / 详情）。
+   通用原语（.btn/.grid/.toolbar/.cards/.alert/.muted/.mono 等）在 styles.css；
+   本模块**自带全部专用类**，不依赖别的模块的样式表。 */
+
+.pr-note {
+  font-size: 12px;
+  line-height: 1.6;
+  margin: 6px 0 10px;
+}
+
+/* 工具栏 ------------------------------------------------------------------ */
+.pr-toolbar {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pr-input {
+  flex: 1 1 260px;
+  min-width: 200px;
+  background: var(--panel-2);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 13px;
+}
+
+.pr-select {
+  background: var(--panel-2);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 8px;
+  font-size: 13px;
+}
+
+.pr-spacer {
+  flex: 1 1 auto;
+}
+
+.pr-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.pr-views {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.pr-view.active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* 表格 -------------------------------------------------------------------- */
+.pr-table {
+  table-layout: auto;
+  width: 100%;
+}
+
+.pr-table th {
+  white-space: nowrap;
+}
+
+.pr-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pr-row {
+  cursor: pointer;
+}
+
+.pr-row:hover td {
+  background: rgba(79, 156, 249, 0.08);
+}
+
+.pr-row-selected td {
+  background: rgba(79, 156, 249, 0.16);
+}
+
+.pr-kernel td {
+  color: var(--muted);
+}
+
+.pr-hot {
+  color: var(--warn);
+  font-weight: 600;
+}
+
+.pr-cmd {
+  display: inline-block;
+  max-width: 46ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
+/* 状态小标签 --------------------------------------------------------------- */
+.pr-chip {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.pr-chip-run {
+  color: var(--ok);
+  border-color: var(--ok);
+}
+
+.pr-chip-warn {
+  color: var(--warn);
+  border-color: var(--warn);
+}
+
+.pr-chip-bad {
+  color: var(--error);
+  border-color: var(--error);
+}
+
+.pr-chip-idle {
+  color: var(--muted);
+}
+
+/* 进程树 ------------------------------------------------------------------ */
+.pr-tree {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 6px 10px;
+  background: var(--panel);
+}
+
+.pr-node {
+  margin: 1px 0;
+}
+
+.pr-tree-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 4px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.pr-tree-row:hover {
+  background: rgba(79, 156, 249, 0.08);
+}
+
+.pr-caret {
+  width: 18px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.pr-caret-leaf {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.pr-tree-name {
+  min-width: 9ch;
+  font-weight: 600;
+}
+
+.pr-tree-cmd {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.pr-tree-meta {
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.pr-children {
+  margin-left: 16px;
+  border-left: 1px dashed var(--border);
+  padding-left: 8px;
+}
+
+.pr-collapsed {
+  display: none;
+}
+
+.pr-btn-mini {
+  padding: 1px 8px;
+  font-size: 12px;
+}
+
+/* 详情 -------------------------------------------------------------------- */
+.pr-detail-wrap {
+  margin-top: 14px;
+}
+
+.pr-detail {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: var(--panel);
+}
+
+.pr-detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.pr-detail-head h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.pr-detail-grid {
+  display: grid;
+  grid-template-columns: minmax(120px, max-content) 1fr;
+  gap: 3px 14px;
+  margin: 10px 0;
+  font-size: 13px;
+}
+
+.pr-detail-grid dt {
+  color: var(--muted);
+}
+
+.pr-detail-grid dd {
+  margin: 0;
+}
+
+.pr-detail-label {
+  margin: 10px 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.pr-pre {
+  margin: 0;
+  padding: 8px 10px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-family: ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo, monospace;
+}
+
+.pr-ports {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pr-port {
+  padding: 2px 9px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  color: var(--accent);
+  font-size: 12px;
+  font-family: ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo, monospace;
+}
+
+.pr-related {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pr-related-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.pr-link {
+  padding: 0 4px;
+  border: none;
+  background: none;
+  color: var(--accent);
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.pr-related-name {
+  min-width: 9ch;
+}
+
+.pr-related-cmd {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
