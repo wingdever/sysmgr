@@ -1,6 +1,8 @@
 import { config } from "../../core/config.ts";
 import { run } from "../../core/exec.ts";
-import { parseKeyValues } from "./model.ts";
+import { loadAptIndex } from "./apt.ts";
+import { detectPackageBackend } from "./backend.ts";
+import { parseKeyValues } from "./pacman.ts";
 
 // ---------------------------------------------------------------------------
 // 包依赖图（有向图：A → B 表示「A 依赖 B」）。
@@ -367,8 +369,13 @@ export function graphOverview(index: DepIndex, limit = 60): GraphOverview {
 // 实时取证
 // ---------------------------------------------------------------------------
 
-/** 读取全部已安装包的依赖索引（`pacman -Qi` 无参数 = 全部）。实测 ~0.19s。 */
+/**
+ * 读取全部已安装包的依赖索引（实时取证，不落库）。
+ * - pacman 后端：`pacman -Qi` 无参数 = 全部已安装（实测 ~0.19s）；
+ * - apt 后端：`dpkg-query -W` 一次取全量 Depends / Provides。
+ */
 export async function loadIndex(): Promise<DepIndex> {
+  if (detectPackageBackend() === "apt") return loadAptIndex();
   const result = await run(config.pacman, ["-Qi"], { timeoutMs: 30_000 });
   return buildIndex(parseInfoBlocks(result.stdout));
 }

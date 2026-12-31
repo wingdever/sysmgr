@@ -91,7 +91,7 @@ async function viewOrphans(host) {
       : el("p", { class: "alert", text: "没有孤儿包。" }),
   );
   host.append(el("h2", { text: `外部包（${foreign.foreign.length}）` }));
-  host.append(el("p", { class: "muted", text: "来自 AUR 或其他来源，pacman 无法从官方仓库直接管理。" }));
+  host.append(el("p", { class: "muted", text: "本地安装或不在官方仓库中的包。" }));
   host.append(
     foreign.foreign.length
       ? table(["包名"], foreign.foreign.map((n) => [n]))
@@ -100,7 +100,7 @@ async function viewOrphans(host) {
 }
 
 async function viewSearch(host) {
-  const input = el("input", { class: "filter", type: "search", placeholder: "搜索仓库中的包（pacman -Ss）…" });
+  const input = el("input", { class: "filter", type: "search", placeholder: "搜索仓库中的包…" });
   const resultHost = el("div", { class: "table-host" });
   host.append(input, resultHost);
   resultHost.append(el("p", { class: "muted", text: "输入关键字开始搜索。" }));

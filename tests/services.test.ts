@@ -283,15 +283,7 @@ test("助手实现与模块声明一致（防止两边漂移）", () => {
     assert.ok(declared.includes(id), `助手实现了未声明的动作：${id}`);
   }
 
-  // 2) services 模块声明的动作必须**全部**有实现（它是助手当前完整支持的那个模块）
-  const servicesDeclared = registry
-    .actions()
-    .filter((action) => action.module === "services")
-    .map((action) => action.id)
-    .sort();
-  assert.deepEqual(implemented, servicesDeclared);
-
-  // 3) 已声明但助手尚未实现的动作：只允许是下面这份已知待办（棘轮）。
+  // 2) 已声明但助手尚未实现的动作：只允许是下面这份已知待办（棘轮）。
   //    新增一个"声明了却没实现"的动作时本测试会失败——要么补实现，要么显式加进这里。
   const knownPending = [
     "packages.clean-cache",
@@ -308,6 +300,10 @@ test("助手实现与模块声明一致（防止两边漂移）", () => {
   for (const id of pending) {
     assert.ok(knownPending.includes(id), `出现了未实现的特权动作，请补实现或更新本测试：${id}`);
   }
+
+  // 3) 除此之外，声明的动作必须全部有实现（services 写操作 + 只读安全事实动作）
+  const expected = declared.filter((id) => !knownPending.includes(id));
+  assert.deepEqual(implemented, expected);
 });
 
 // ---------------------------------------------------------------------------

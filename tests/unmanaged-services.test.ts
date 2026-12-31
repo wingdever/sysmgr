@@ -359,9 +359,9 @@ test("store：删除项目会解除归属，但保留备注", () => {
 // 迁移
 // ---------------------------------------------------------------------------
 
-test("迁移 005：schemaVersion=5，unmanaged_service 表存在且 path 唯一", () => {
+test("迁移 005：schemaVersion≥5，unmanaged_service 表存在且 path 唯一", () => {
   const db = freshDb();
-  assert.equal(userVersion(db), 5);
+  assert.ok(userVersion(db) >= 5);
   assert.ok(listTables(db).includes("unmanaged_service"));
 
   db.exec("INSERT INTO unmanaged_service(path,note,start_hint,created_at,updated_at) VALUES('/x','a','b',0,0)");

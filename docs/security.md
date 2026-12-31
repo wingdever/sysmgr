@@ -82,6 +82,9 @@ sysmgr 本身就是用户级服务，因此 services 模块的 user 范围**不�
 | 写操作前端二次确认（防手滑） | ✅ | `web/modules/services.js` |
 | 会话令牌 / CSRF / 鉴权 / 审计 | ❌ **明确不做** | 决策 10 |
 
+> 服务器侧高危动作的授权不走 HTTP 层，而在 root 特权助手内以设备身份签名验签完成；
+> 见 [server-security.md](server-security.md)。
+
 
 ## 5. 明确禁止的做法
 

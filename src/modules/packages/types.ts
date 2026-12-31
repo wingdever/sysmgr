@@ -18,6 +18,8 @@ export interface UpdateInfo {
   name: string;
   current: string;
   next: string;
+  /** apt 后端：该更新来自安全仓库（*-security）。 */
+  security?: boolean;
 }
 
 export interface PackageInfo {

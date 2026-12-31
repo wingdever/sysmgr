@@ -25,8 +25,8 @@ import type { AgentReply } from "../core/privileged.ts";
 const MAX_REQUEST_BYTES = 64 * 1024;
 /** 等待请求行的时长。 */
 const READ_TIMEOUT_MS = 5_000;
-/** 回传的 stdout/stderr 截断上限。 */
-const MAX_OUTPUT_BYTES = 32 * 1024;
+/** 回传的 stdout/stderr 截断上限（安全事实类只读输出可能较长）。 */
+const MAX_OUTPUT_BYTES = 256 * 1024;
 
 function truncate(text: string): string {
   if (text.length <= MAX_OUTPUT_BYTES) return text;

@@ -1,3 +1,4 @@
+import { config } from "../core/config.ts";
 import { SERVICE_VERBS, buildUnitCommand, type PreparedCommand } from "../modules/services/control.ts";
 
 /**
@@ -18,13 +19,31 @@ import { SERVICE_VERBS, buildUnitCommand, type PreparedCommand } from "../module
 
 export type ActionBuilder = (args: Record<string, unknown>) => PreparedCommand | string;
 
+/** 只读事实类动作：固定 argv、无参数、无副作用（用于读取仅 root 可读的安全事实）。 */
+function fixedRead(bin: string, argv: readonly string[], timeoutMs = 20_000): ActionBuilder {
+  return () => ({ bin, argv: [...argv], timeoutMs });
+}
+
 /** 动作 id → 构造函数。key 即 `ActionSpec.id`；system 范围一律走助手。 */
-export const HELPER_ACTIONS: Record<string, ActionBuilder> = Object.fromEntries(
-  SERVICE_VERBS.map((verb): [string, ActionBuilder] => [
-    `services.${verb}`,
-    (args) => buildUnitCommand("system", verb, typeof args.unit === "string" ? args.unit : ""),
-  ]),
-);
+export const HELPER_ACTIONS: Record<string, ActionBuilder> = {
+  ...Object.fromEntries(
+    SERVICE_VERBS.map((verb): [string, ActionBuilder] => [
+      `services.${verb}`,
+      (args) => buildUnitCommand("system", verb, typeof args.unit === "string" ? args.unit : ""),
+    ]),
+  ),
+  // 网络事实（只读）：root 名下套接字的进程归属、防火墙状态与规则
+  "network.ssListening": fixedRead(config.ss, ["-tulpnH"], 15_000),
+  "network.ufwStatus": fixedRead(config.ufw, ["status", "verbose"], 15_000),
+  "network.nftRuleset": fixedRead(config.nft, ["list", "ruleset"], 15_000),
+  // 安全事实（只读）：sshd 生效配置、SSH 登录日志摘要
+  "security.sshdEffective": fixedRead(config.sshd, ["-T"], 15_000),
+  "security.authLog": fixedRead(
+    config.journalctl,
+    ["-u", "ssh", "-n", "300", "--no-pager", "-o", "short-iso"],
+    15_000,
+  ),
+};
 
 /** 助手认识的全部动作 id。 */
 export function actionIds(): string[] {

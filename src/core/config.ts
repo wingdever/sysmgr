@@ -13,8 +13,13 @@ export const config = {
   host: process.env.SYSMGR_HOST ?? "127.0.0.1",
   /** 监听端口。 */
   port: Number(process.env.SYSMGR_PORT ?? 5180),
-  /** pacman 可执行文件路径（由 packages 模块使用）。 */
+  /** pacman 可执行文件路径（Arch 上的 packages 后端）。 */
   pacman: process.env.SYSMGR_PACMAN ?? "/usr/bin/pacman",
+  /** apt 后端可执行文件（Ubuntu / Debian 上的 packages 与 security 模块使用）。 */
+  dpkgQuery: process.env.SYSMGR_DPKG_QUERY ?? "/usr/bin/dpkg-query",
+  aptCache: process.env.SYSMGR_APT_CACHE ?? "/usr/bin/apt-cache",
+  apt: process.env.SYSMGR_APT ?? "/usr/bin/apt",
+  aptGet: process.env.SYSMGR_APT_GET ?? "/usr/bin/apt-get",
   /** 项目根目录。 */
   projectRoot: resolve(here, "..", ".."),
   /** 前端静态资源目录（View 层）。 */
@@ -30,6 +35,13 @@ export const config = {
   journalctl: process.env.SYSMGR_JOURNALCTL ?? "/usr/bin/journalctl",
   /** systemd-analyze 路径（services 模块读取启动耗时）。 */
   analyze: process.env.SYSMGR_ANALYZE ?? "/usr/bin/systemd-analyze",
+
+  /** 网络与安全事实采集用到的本机工具（network / security 模块与特权助手共用）。 */
+  ss: process.env.SYSMGR_SS ?? "/usr/bin/ss",
+  nft: process.env.SYSMGR_NFT ?? "/usr/sbin/nft",
+  ufw: process.env.SYSMGR_UFW ?? "/usr/sbin/ufw",
+  sshd: process.env.SYSMGR_SSHD ?? "/usr/sbin/sshd",
+  openssl: process.env.SYSMGR_OPENSSL ?? "/usr/bin/openssl",
 
   /**
    * 特权助手（root）监听的 unix socket 路径。
