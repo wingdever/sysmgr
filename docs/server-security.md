@@ -20,6 +20,7 @@ sysmgr 在服务器上以同一 core 与模块体系运行，为服务器上的 
 - 监听与暴露面：监听套接字、进程归属、回环与公网监听的区分，并与 `listener` 放行登记对账。
 - nginx 站点、反代目标与 TLS 证书到期时间。
 - nft / ufw 的规则与状态摘要。
+- 实时流量（`/api/network/traffic`）：各接口 `rx_bytes` / `tx_bytes` 累计与速率（两次采样差分，`/sys/class/net` 读取免 root）；按连接展示 TCP 收发字节（经助手 `network.ssTraffic` 的 root `ss -tuanpiH` 取得，未装助手时仅本用户套接字）。
 
 ### security
 

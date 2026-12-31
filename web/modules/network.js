@@ -1,5 +1,5 @@
 // network 模块视图：监听暴露面、放行登记、防火墙、nginx/TLS（服务器安全事实）。
-import { api, apiSend, el, clear, cards, table, setStatus } from "/lib.js";
+import { api, apiSend, el, clear, cards, table, setStatus, bytesToHuman } from "/lib.js";
 
 export async function render(panel) {
   clear(panel);
@@ -171,4 +171,69 @@ async function draw(host) {
     );
   }
   for (const note of nginx.notes) host.append(el("p", { class: "muted", text: note }));
+
+  // 网络流量（每 3 秒刷新）
+  host.append(el("h2", { text: "网络流量" }));
+  const trafficBox = el("div", { class: "net-traffic" });
+  host.append(trafficBox);
+  startTrafficPolling(host);
+}
+
+let trafficTimer = 0;
+
+function rateText(bps) {
+  return `${bytesToHuman((Number(bps) || 0) / 8)}/s`;
+}
+
+async function drawTraffic(box) {
+  const data = await api("/api/network/traffic");
+  clear(box);
+  const ifaceRows = data.interfaces.map((item) => [
+    item.name,
+    item.operstate,
+    rateText(item.rxRateBps),
+    rateText(item.txRateBps),
+    bytesToHuman(item.rxBytes),
+    bytesToHuman(item.txBytes),
+  ]);
+  box.append(el("h3", { text: "网卡速率" }));
+  box.append(table(["网卡", "状态", "接收速率", "发送速率", "累计接收", "累计发送"], ifaceRows));
+  const connRows = data.connections.slice(0, 15).map((c) => [
+    c.protocol,
+    c.state,
+    c.local,
+    c.peer,
+    c.process ? `${c.process}(${c.pid ?? "?"})` : "-",
+    c.rxBytes == null ? "-" : bytesToHuman(c.rxBytes),
+    c.txBytes == null ? "-" : bytesToHuman(c.txBytes),
+  ]);
+  box.append(el("h3", { text: "连接流量（Top，TCP 字节）" }));
+  box.append(
+    connRows.length
+      ? table(["协议", "状态", "本地", "对端", "进程", "接收", "发送"], connRows)
+      : el("p", { class: "muted", text: "没有连接信息。" }),
+  );
+  const notes = [...(data.notes || [])];
+  notes.push(`采样间隔：${data.intervalMs ? `${(data.intervalMs / 1000).toFixed(1)} 秒` : "首次"}`);
+  box.append(el("p", { class: "muted", text: notes.join(" · ") }));
+}
+
+function startTrafficPolling(host) {
+  if (trafficTimer) clearInterval(trafficTimer);
+  const tick = async () => {
+    const box = host.querySelector(".net-traffic");
+    if (!box || !host.isConnected) {
+      if (trafficTimer) clearInterval(trafficTimer);
+      trafficTimer = 0;
+      return;
+    }
+    try {
+      await drawTraffic(box);
+    } catch (error) {
+      clear(box);
+      box.append(el("p", { class: "muted", text: `流量获取失败：${error?.message || error}` }));
+    }
+  };
+  void tick();
+  trafficTimer = setInterval(tick, 3000);
 }

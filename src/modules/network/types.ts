@@ -83,3 +83,36 @@ export interface NginxFacts {
   certs: CertFacts[];
   notes: string[];
 }
+
+export interface InterfaceCounter {
+  name: string;
+  rxBytes: number;
+  txBytes: number;
+  rxPackets: number;
+  txPackets: number;
+}
+
+export interface InterfaceTraffic extends InterfaceCounter {
+  rxRateBps: number;
+  txRateBps: number;
+  operstate: string;
+}
+
+export interface TrafficConnection {
+  protocol: string;
+  state: string;
+  local: string;
+  peer: string;
+  process: string | null;
+  pid: number | null;
+  rxBytes: number | null;
+  txBytes: number | null;
+}
+
+export interface TrafficFacts {
+  sampledAt: number;
+  intervalMs: number | null;
+  interfaces: InterfaceTraffic[];
+  connections: TrafficConnection[];
+  notes: string[];
+}

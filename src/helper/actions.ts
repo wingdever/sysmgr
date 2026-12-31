@@ -69,6 +69,7 @@ export const HELPER_ACTIONS: Record<string, ActionBuilder> = {
 
   // 以下为只读事实类动作：固定 argv、无参数、无副作用（仅 root 可读的安全事实）
   "network.ssListening": fixedRead(config.ss, ["-tulpnH"], 15_000),
+  "network.ssTraffic": fixedRead(config.ss, ["-tuanpiH"], 15_000),
   "network.ufwStatus": fixedRead(config.ufw, ["status", "verbose"], 15_000),
   "network.nftRuleset": fixedRead(config.nft, ["list", "ruleset"], 15_000),
   "security.sshdEffective": fixedRead(config.sshd, ["-T"], 15_000),

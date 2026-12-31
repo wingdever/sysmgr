@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { config } from "../../core/config.ts";
@@ -10,10 +10,14 @@ import { listAllow } from "./store.ts";
 import type {
   CertFacts,
   FirewallFacts,
+  InterfaceCounter,
+  InterfaceTraffic,
   ListenerFact,
   NginxSiteFacts,
   NginxFacts,
   NftFacts,
+  TrafficConnection,
+  TrafficFacts,
   UfwFacts,
 } from "./types.ts";
 
@@ -210,6 +214,154 @@ export async function firewallFacts(): Promise<FirewallFacts> {
       : { source: "none", available: false, text: null, note: "特权助手不可用，无法读取 nft 规则" };
 
   return { ufw, nft };
+}
+
+// ---------------------------------------------------------------------------
+// 网络流量：接口计数器与速率、连接字节统计
+// ---------------------------------------------------------------------------
+
+/** 解析 `ss -tuanpiH`：每条 socket 一行，TCP 的信息行（已缩进）给出 bytes_sent / bytes_received。 */
+export function parseSsTraffic(stdout: string): TrafficConnection[] {
+  const conns: TrafficConnection[] = [];
+  let current: TrafficConnection | null = null;
+  for (const raw of stdout.split("\n")) {
+    if (!raw.trim()) continue;
+    if (/^\s/.test(raw)) {
+      if (!current) continue;
+      const sent = /bytes_sent:(\d+)/.exec(raw);
+      const recv = /bytes_received:(\d+)/.exec(raw);
+      if (sent) current.txBytes = Number(sent[1]);
+      if (recv) current.rxBytes = Number(recv[1]);
+      continue;
+    }
+    const tokens = raw.trim().split(/\s+/);
+    if (tokens.length < 6) {
+      current = null;
+      continue;
+    }
+    const protocol = (tokens[0] ?? "").toLowerCase();
+    if (!["tcp", "udp", "raw", "sctp"].some((p) => protocol.startsWith(p))) {
+      current = null;
+      continue;
+    }
+    const rest = tokens.slice(6).join(" ");
+    const procMatch = /\("([^"]+)",pid=(\d+)/.exec(rest);
+    current = {
+      protocol,
+      state: tokens[1] ?? "",
+      local: tokens[4] ?? "",
+      peer: tokens[5] ?? "",
+      process: procMatch ? (procMatch[1] ?? null) : null,
+      pid: procMatch ? Number(procMatch[2]) : null,
+      rxBytes: null,
+      txBytes: null,
+    };
+    conns.push(current);
+  }
+  return conns;
+}
+
+function readInt(path: string): number {
+  try {
+    const value = Number(readFileSync(path, "utf8").trim());
+    return Number.isFinite(value) ? value : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** 读取各网络接口的累计计数器（/sys/class/net，无需 root）。 */
+export function readInterfaceCounters(): Array<InterfaceCounter & { operstate: string }> {
+  const out: Array<InterfaceCounter & { operstate: string }> = [];
+  let names: string[];
+  try {
+    names = readdirSync("/sys/class/net");
+  } catch {
+    return out;
+  }
+  for (const name of names.sort()) {
+    const dir = `/sys/class/net/${name}`;
+    try {
+      if (!statSync(dir).isDirectory()) continue;
+    } catch {
+      continue;
+    }
+    const stat = join(dir, "statistics");
+    let operstate = "unknown";
+    try {
+      operstate = readFileSync(join(dir, "operstate"), "utf8").trim();
+    } catch {
+      // 保持 unknown
+    }
+    out.push({
+      name,
+      rxBytes: readInt(join(stat, "rx_bytes")),
+      txBytes: readInt(join(stat, "tx_bytes")),
+      rxPackets: readInt(join(stat, "rx_packets")),
+      txPackets: readInt(join(stat, "tx_packets")),
+      operstate,
+    });
+  }
+  return out;
+}
+
+/** 由前后两次接口计数器计算速率（bps）；计数器回绕/接口消失时按 0 处理。 */
+export function computeInterfaceTraffic(
+  prev: readonly (InterfaceCounter & { operstate?: string })[] | null,
+  curr: readonly (InterfaceCounter & { operstate?: string })[],
+  dtSec: number,
+): InterfaceTraffic[] {
+  const prevByName = new Map((prev ?? []).map((item) => [item.name, item]));
+  return curr.map((item) => {
+    const before = prevByName.get(item.name);
+    let rxRateBps = 0;
+    let txRateBps = 0;
+    if (before && dtSec > 0) {
+      rxRateBps = Math.max(0, Math.round(((item.rxBytes - before.rxBytes) * 8) / dtSec));
+      txRateBps = Math.max(0, Math.round(((item.txBytes - before.txBytes) * 8) / dtSec));
+    }
+    return {
+      name: item.name,
+      rxBytes: item.rxBytes,
+      txBytes: item.txBytes,
+      rxPackets: item.rxPackets,
+      txPackets: item.txPackets,
+      rxRateBps,
+      txRateBps,
+      operstate: item.operstate ?? "unknown",
+    };
+  });
+}
+
+let lastTrafficSample: { at: number; counters: Array<InterfaceCounter & { operstate: string }> } | null = null;
+
+/** 实时网络流量：接口累计与速率（两次采样差分）+ 连接字节（经助手 root ss 取得）。 */
+export async function trafficFacts(): Promise<TrafficFacts> {
+  const notes: string[] = [];
+  const now = Date.now();
+  const counters = readInterfaceCounters();
+  const dtSec = lastTrafficSample ? (now - lastTrafficSample.at) / 1000 : 0;
+  const interfaces = computeInterfaceTraffic(lastTrafficSample?.counters ?? null, counters, dtSec);
+  if (!lastTrafficSample) notes.push("首次采样：速率从下一次刷新开始计算");
+  const intervalMs = lastTrafficSample ? now - lastTrafficSample.at : null;
+  lastTrafficSample = { at: now, counters };
+
+  let ssOut: string | null = await helperRead("network.ssTraffic");
+  if (ssOut === null) {
+    const local = await run(config.ss, ["-tuanpiH"], { timeoutMs: 10_000 });
+    ssOut = local.stdout;
+    notes.push("特权助手不可用：连接字节仅含本用户可见的套接字");
+  }
+  const connections = parseSsTraffic(ssOut)
+    .filter((conn) => conn.state === "ESTAB" || conn.state === "UNCONN" || conn.state === "LISTEN")
+    .sort(
+      (a, b) =>
+        (b.rxBytes ?? 0) + (b.txBytes ?? 0) - ((a.rxBytes ?? 0) + (a.txBytes ?? 0)) ||
+        a.protocol.localeCompare(b.protocol),
+    )
+    .slice(0, 50);
+
+  return { sampledAt: now, intervalMs, interfaces, connections, notes };
 }
 
 // ---------------------------------------------------------------------------

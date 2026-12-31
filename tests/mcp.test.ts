@@ -69,6 +69,7 @@ test("MCP tools/call 转发到对应 HTTP 路由", async () => {
     "/api/network/firewall",
     "/api/network/listeners",
     "/api/network/nginx",
+    "/api/network/traffic",
   ]);
 });
 

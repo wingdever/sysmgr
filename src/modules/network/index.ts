@@ -36,6 +36,7 @@ export const networkModule: Module = {
   },
   actions: [
     { id: "network.ssListening", requiresRoot: true, description: "读取带完整进程归属的监听套接字（只读）" },
+    { id: "network.ssTraffic", requiresRoot: true, description: "读取连接与套接字字节统计（只读）" },
     { id: "network.ufwStatus", requiresRoot: true, description: "读取 ufw 状态与规则（只读）" },
     { id: "network.nftRuleset", requiresRoot: true, description: "读取 nft 规则集（只读）" },
   ],

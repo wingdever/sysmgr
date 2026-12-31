@@ -13,7 +13,7 @@ Arch Linux 的 **系统管理 Web 控制台**：核心（core）+ 插件式功�
 > `unmanaged-services`（`~/Service` 下 systemd 不管的常驻服务：怎么启动 / 在不在跑 / 听什么端口）、
 > `storage`（磁盘 / 分区 / **未挂载分区** / 挂载点 / 目录占用）、
 > `processes`（本机进程：谁在跑 / 吃多少 CPU·内存 / 父子关系；只读观察）、
-> `network`（服务器网络事实：监听暴露面、nft/ufw、nginx/TLS、放行登记）、
+> `network`（服务器网络事实：监听暴露面、nft/ufw、nginx/TLS、放行登记、接口流量与连接字节）、
 > `security`（服务器安全事实：sshd 配置、凭据权限、登录摘要、更新、失败单元、敏感变更）、
 > `proposals`（高危动作提议：多方意见、设备签名决定、助手验签后受控执行）。
 

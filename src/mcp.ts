@@ -60,13 +60,14 @@ const TOOLS: ToolDef[] = [
     },
     async run(args, call) {
       if (str(args.kind) === "network") {
-        const [listeners, firewall, nginx, allowlist] = await Promise.all([
+        const [listeners, firewall, nginx, allowlist, traffic] = await Promise.all([
           call("GET", "/api/network/listeners"),
           call("GET", "/api/network/firewall"),
           call("GET", "/api/network/nginx"),
           call("GET", "/api/network/allowlist"),
+          call("GET", "/api/network/traffic"),
         ]);
-        return { listeners: listeners.data, firewall: firewall.data, nginx: nginx.data, allowlist: allowlist.data };
+        return { listeners: listeners.data, firewall: firewall.data, nginx: nginx.data, allowlist: allowlist.data, traffic: traffic.data };
       }
       return (await call("GET", "/api/security/facts")).data;
     },

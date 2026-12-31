@@ -126,13 +126,14 @@ async function main(): Promise<void> {
       return;
     }
     if (kind === "network") {
-      const [listeners, firewall, nginx, allowlist] = await Promise.all([
+      const [listeners, firewall, nginx, allowlist, traffic] = await Promise.all([
         request("GET", "/api/network/listeners"),
         request("GET", "/api/network/firewall"),
         request("GET", "/api/network/nginx"),
         request("GET", "/api/network/allowlist"),
+        request("GET", "/api/network/traffic"),
       ]);
-      process.stdout.write(`${JSON.stringify({ listeners, firewall, nginx, allowlist }, null, 2)}\n`);
+      process.stdout.write(`${JSON.stringify({ listeners, firewall, nginx, allowlist, traffic }, null, 2)}\n`);
       return;
     }
     throw new Error(`未知 facts 类型：${kind}（支持 security / network）`);

@@ -48,6 +48,12 @@ export const networkRoutes: readonly Route[] = [
     handler: async () => ({ body: await model.firewallFacts() }),
   },
   {
+    // 实时网络流量：接口速率（两次采样差分）+ 连接字节（TCP）
+    method: "GET",
+    path: "/api/network/traffic",
+    handler: async () => ({ body: await model.trafficFacts() }),
+  },
+  {
     method: "GET",
     path: "/api/network/nginx",
     handler: async () => ({ body: await model.nginxFacts() }),

@@ -90,6 +90,44 @@ test("buildListenerFacts：公网监听与放行登记对账", () => {
   assert.equal(facts[2]?.allowlisted, false);
 });
 
+test("parseSsTraffic：解析连接与 TCP 信息行的字节统计", () => {
+  const stdout = [
+    "tcp ESTAB 0 0 192.168.0.2:41580 113.105.155.199:443 users:((\"doubao\",pid=671516,fd=45))",
+    "\t cubic wscale:10,9 bytes_sent:196471 bytes_acked:196472 bytes_received:36995 segs_out:318",
+    "tcp LISTEN 0 511 0.0.0.0:8443 0.0.0.0:* users:((\"nginx\",pid=100,fd=13))",
+    "\t cubic cwnd:10",
+    "udp ESTAB 0 0 127.0.0.1:39068 127.0.0.1:58971 users:((\"adb\",pid=4587,fd=8))",
+  ].join("\n");
+  const conns = model.parseSsTraffic(stdout);
+  assert.equal(conns.length, 3);
+  assert.deepEqual(conns[0], {
+    protocol: "tcp",
+    state: "ESTAB",
+    local: "192.168.0.2:41580",
+    peer: "113.105.155.199:443",
+    process: "doubao",
+    pid: 671516,
+    rxBytes: 36995,
+    txBytes: 196471,
+  });
+  assert.equal(conns[1]?.rxBytes, null);
+  assert.equal(conns[1]?.txBytes, null);
+  assert.equal(conns[2]?.protocol, "udp");
+  assert.equal(conns[2]?.process, "adb");
+});
+
+test("computeInterfaceTraffic：两次采样差分计算速率", () => {
+  const prev = [{ name: "eth0", rxBytes: 1000, txBytes: 2000, rxPackets: 10, txPackets: 20, operstate: "up" }];
+  const curr = [{ name: "eth0", rxBytes: 2250, txBytes: 2600, rxPackets: 12, txPackets: 24, operstate: "up" }];
+  const first = model.computeInterfaceTraffic(null, curr, 0);
+  assert.equal(first[0]?.rxRateBps, 0);
+  const traffic = model.computeInterfaceTraffic(prev, curr, 2.5);
+  // (2250-1000)*8 / 2.5 = 4000 bps；(2600-2000)*8 / 2.5 = 1920 bps
+  assert.equal(traffic[0]?.rxRateBps, 4000);
+  assert.equal(traffic[0]?.txRateBps, 1920);
+  assert.equal(traffic[0]?.operstate, "up");
+});
+
 test("006 迁移与放行登记仓储：upsert / 按 kind 列表 / 删除", () => {
   const db = freshDb();
   const created = store.upsertAllow(db, { kind: "listener", target: "tcp/8443", purpose: "codebuddy 控制台" });
