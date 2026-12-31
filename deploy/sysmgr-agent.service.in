@@ -12,6 +12,10 @@ ExecStart=@NODE@ @PROJECT_ROOT@/src/helper/agent.ts
 Environment=SYSMGR_AGENT_SOCKET=/run/sysmgr/agent.sock
 # 空闲 5 分钟后自行退出（下次连接由 socket 单元再拉起）——特权进程平时不驻留
 Environment=SYSMGR_AGENT_IDLE_MS=300000
+# 被管理主机的主用户家目录（凭据白名单、设备授权公钥表都相对它定位）
+Environment=SYSMGR_OWNER_HOME=@OWNER_HOME@
+# 1 = 对 approval 级动作强制要求设备批准签名并记录单次使用；0 = 兼容旧行为（直接执行）
+Environment=SYSMGR_APPROVAL_ENFORCE=@APPROVAL_ENFORCE@
 
 Restart=on-failure
 RestartSec=2

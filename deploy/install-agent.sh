@@ -36,18 +36,28 @@ fi
 
 # socket 的属主 = 真正的人类用户（即 web 服务运行者）
 owner=${SUDO_USER:-$(id -un)}
+owner_home=$(getent passwd "$owner" | cut -d: -f6)
+if [[ -z $owner_home ]]; then
+  echo "无法确定用户 $owner 的家目录" >&2
+  exit 1
+fi
+# approval 级动作是否强制设备批准签名（服务器部署请设 1）
+approval_enforce=${SYSMGR_APPROVAL_ENFORCE:-0}
 
 render() { # $1=模板 $2=输出
   sed -e "s|@PROJECT_ROOT@|$project_root|g" \
       -e "s|@NODE@|$node_bin|g" \
       -e "s|@OWNER@|$owner|g" \
+      -e "s|@OWNER_HOME@|$owner_home|g" \
+      -e "s|@APPROVAL_ENFORCE@|$approval_enforce|g" \
       "$1" >"$2"
   chmod 0644 "$2"
 }
 
 echo "项目根目录 : $project_root"
 echo "node       : $node_bin"
-echo "socket 属主: $owner"
+echo "socket 属主: $owner ($owner_home)"
+echo "批准校验   : SYSMGR_APPROVAL_ENFORCE=$approval_enforce"
 echo
 
 render "$here/sysmgr-agent.socket.in" "$dest/sysmgr-agent.socket"

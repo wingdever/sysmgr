@@ -21,6 +21,8 @@ export interface AgentRequest {
   action: string;
   /** 动作参数（结构化，绝非命令字符串）。 */
   args?: Record<string, unknown>;
+  /** 设备批准签名（高风险动作在启用批准校验时必填，见 agent-specs v2 identity/approval.md）。 */
+  approval?: unknown;
 }
 
 export interface AgentReply {

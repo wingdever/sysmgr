@@ -1,0 +1,119 @@
+import type { Route } from "../../core/types.ts";
+import { ACTIONS } from "./catalog.ts";
+import * as model from "./model.ts";
+import { PROPOSAL_STATUSES, type ProposalStatus } from "./types.ts";
+
+/** proposals 模块的 Controller 路由。命名空间：/api/proposals/ */
+
+function badRequest(message: string, extra: Record<string, unknown> = {}) {
+  return { status: 400, body: { error: message, ...extra } } as const;
+}
+
+function parseId(raw: string | undefined): number | null {
+  const id = Number(raw);
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+export const proposalRoutes: readonly Route[] = [
+  {
+    method: "GET",
+    path: "/api/proposals/actions",
+    handler: () => ({ body: { actions: ACTIONS } }),
+  },
+  {
+    method: "GET",
+    path: "/api/proposals",
+    handler: (ctx) => {
+      const rawStatus = (ctx.url.searchParams.get("status") ?? "").trim();
+      if (rawStatus && !PROPOSAL_STATUSES.includes(rawStatus as ProposalStatus)) {
+        return badRequest(`status 必须是 ${PROPOSAL_STATUSES.join(" / ")} 之一`);
+      }
+      const limit = Math.min(200, Math.max(1, Number(ctx.url.searchParams.get("limit") ?? 50) || 50));
+      const offset = Math.max(0, Number(ctx.url.searchParams.get("offset") ?? 0) || 0);
+      const items = model.listProposals(ctx.db, {
+        status: rawStatus ? (rawStatus as ProposalStatus) : undefined,
+        limit,
+        offset,
+      });
+      return { body: { total: items.length, items } };
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/proposals",
+    handler: (ctx) => {
+      const body = ctx.body;
+      if (typeof body !== "object" || body === null || Array.isArray(body)) {
+        return badRequest("请求体必须是 JSON 对象");
+      }
+      const raw = body as Record<string, unknown>;
+      const outcome = model.submitProposal(ctx.db, {
+        action: typeof raw.action === "string" ? raw.action : "",
+        args: typeof raw.args === "object" && raw.args !== null && !Array.isArray(raw.args)
+          ? (raw.args as Record<string, unknown>)
+          : {},
+        facts: Array.isArray(raw.facts) ? raw.facts : [],
+        analysis: typeof raw.analysis === "string" ? raw.analysis : "",
+        rollback: typeof raw.rollback === "string" ? raw.rollback : "",
+        source: typeof raw.source === "string" ? raw.source : "",
+        supersedes: typeof raw.supersedes === "number" ? raw.supersedes : null,
+        expiresInSec: typeof raw.expiresInSec === "number" ? raw.expiresInSec : undefined,
+      });
+      if (!outcome.ok) return badRequest(outcome.error);
+      return { body: outcome.proposal };
+    },
+  },
+  {
+    method: "GET",
+    path: "/api/proposals/:id",
+    handler: (ctx) => {
+      const id = parseId(ctx.params.id);
+      if (id === null) return badRequest("id 必须是正整数");
+      const detail = model.proposalDetail(ctx.db, id);
+      if (!detail) return { status: 404, body: { error: "提议不存在" } };
+      return { body: detail };
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/proposals/:id/comments",
+    handler: (ctx) => {
+      const id = parseId(ctx.params.id);
+      if (id === null) return badRequest("id 必须是正整数");
+      const body = ctx.body;
+      if (typeof body !== "object" || body === null || Array.isArray(body)) {
+        return badRequest("请求体必须是 JSON 对象");
+      }
+      const raw = body as Record<string, unknown>;
+      const outcome = model.commentOnProposal(
+        ctx.db,
+        id,
+        typeof raw.author === "string" ? raw.author : "",
+        typeof raw.body === "string" ? raw.body : "",
+      );
+      if (!outcome.ok) return { status: outcome.status, body: { error: outcome.error } };
+      return { body: outcome.comment };
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/proposals/:id/decide",
+    handler: async (ctx) => {
+      const id = parseId(ctx.params.id);
+      if (id === null) return badRequest("id 必须是正整数");
+      const body = ctx.body;
+      const approval =
+        typeof body === "object" && body !== null && !Array.isArray(body) && "approval" in (body as Record<string, unknown>)
+          ? (body as Record<string, unknown>).approval
+          : body;
+      const outcome = await model.decideProposal(ctx.db, id, approval);
+      if (!outcome.ok) {
+        return {
+          status: outcome.status,
+          body: { error: outcome.error, ...(outcome.code ? { code: outcome.code } : {}) },
+        };
+      }
+      return { body: outcome.proposal };
+    },
+  },
+];

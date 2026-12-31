@@ -42,6 +42,21 @@ export const config = {
   ufw: process.env.SYSMGR_UFW ?? "/usr/sbin/ufw",
   sshd: process.env.SYSMGR_SSHD ?? "/usr/sbin/sshd",
   openssl: process.env.SYSMGR_OPENSSL ?? "/usr/bin/openssl",
+  iptables: process.env.SYSMGR_IPTABLES ?? "/usr/sbin/iptables",
+  ip6tables: process.env.SYSMGR_IP6TABLES ?? "/usr/sbin/ip6tables",
+  chmod: process.env.SYSMGR_CHMOD ?? "/usr/bin/chmod",
+
+  /**
+   * 被管理主机的主用户家目录（特权助手以 root 运行时用它定位凭据白名单与设备公钥表）。
+   * 助手单元里通过 SYSMGR_OWNER_HOME 指向真实用户的家目录。
+   */
+  ownerHome: process.env.SYSMGR_OWNER_HOME ?? homedir(),
+  /** 设备授权公钥表（agent 的 remote/authorized_keys）。 */
+  authorizedKeys:
+    process.env.SYSMGR_AUTHORIZED_KEYS ??
+    join(process.env.SYSMGR_OWNER_HOME ?? homedir(), "Projects/agent/user/remote/authorized_keys"),
+  /** 已使用批准签名的单次记录（root 所有，仅助手读写）。 */
+  approvalLedger: process.env.SYSMGR_APPROVAL_LEDGER ?? "/var/lib/sysmgr/approvals-used.log",
 
   /**
    * 特权助手（root）监听的 unix socket 路径。

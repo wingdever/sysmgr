@@ -1,0 +1,213 @@
+#!/usr/bin/env node
+/**
+ * sysmgr-ctl：sysmgr HTTP API 的薄 CLI。
+ *
+ * 给 codebuddy（server-audit 等）、agent-host 与人工排障使用；所有能力都走
+ * 已有的 HTTP 路由，不另设协议、不直连数据库。
+ *
+ *   SYSMGR_URL=http://127.0.0.1:5180 node src/cli.ts facts security
+ *   node src/cli.ts proposals list --status pending
+ *   node src/cli.ts proposals submit --action services.stop --args '{"unit":"nginx.service"}' --analysis "..."
+ *   node src/cli.ts proposals comment 3 --author desktop-agent --body "..."
+ *   node src/cli.ts proposals decide 3 --approval-file approval.json
+ */
+
+const BASE = (process.env.SYSMGR_URL ?? "http://127.0.0.1:5180").replace(/\/$/, "");
+
+interface ParsedArgs {
+  positional: string[];
+  flags: Record<string, string>;
+  help: boolean;
+}
+
+function parseArgv(argv: string[]): ParsedArgs {
+  const positional: string[] = [];
+  const flags: Record<string, string> = {};
+  let help = false;
+  for (let i = 0; i < argv.length; i += 1) {
+    const token = argv[i] as string;
+    if (token === "-h" || token === "--help") {
+      help = true;
+      continue;
+    }
+    if (token.startsWith("--")) {
+      const eq = token.indexOf("=");
+      if (eq > 0) {
+        flags[token.slice(2, eq)] = token.slice(eq + 1);
+      } else {
+        const next = argv[i + 1];
+        if (next === undefined || next.startsWith("--")) {
+          flags[token.slice(2)] = "true";
+        } else {
+          flags[token.slice(2)] = next;
+          i += 1;
+        }
+      }
+      continue;
+    }
+    positional.push(token);
+  }
+  return { positional, flags, help };
+}
+
+async function request(method: string, path: string, body?: unknown): Promise<unknown> {
+  const res = await fetch(`${BASE}${path}`, {
+    method,
+    headers: {
+      accept: "application/json",
+      ...(body === undefined ? {} : { "content-type": "application/json" }),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!res.ok) {
+    const code = data.code ? ` [${data.code}]` : "";
+    throw new Error(`HTTP ${res.status}${code}: ${data.error ?? "请求失败"}`);
+  }
+  return data;
+}
+
+function parseJsonFlag(flags: Record<string, string>, name: string, fallback: unknown): unknown {
+  const raw = flags[name];
+  if (raw === undefined) return fallback;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw new Error(`--${name} 不是合法 JSON`);
+  }
+}
+
+function numberFlag(flags: Record<string, string>, name: string): number | undefined {
+  const raw = flags[name];
+  if (raw === undefined) return undefined;
+  const value = Number(raw);
+  if (!Number.isInteger(value)) throw new Error(`--${name} 必须是整数`);
+  return value;
+}
+
+const USAGE = `sysmgr-ctl — sysmgr HTTP API 薄 CLI（SYSMGR_URL=${BASE}）
+
+用法：
+  sysmgr-ctl facts [security|network]            安全 / 网络结构化事实（默认 security）
+  sysmgr-ctl proposals actions                   动作清单与风险分级
+  sysmgr-ctl proposals list [--status s] [--limit n]
+  sysmgr-ctl proposals get <id>
+  sysmgr-ctl proposals submit --action a --args '{"unit":"x.service"}'
+        [--facts '<json>'] [--analysis '<text>'] [--rollback '<text>']
+        [--source '<text>'] [--supersedes <id>] [--expires-in <sec>]
+  sysmgr-ctl proposals comment <id> --body '<text>' [--author <name>]
+  sysmgr-ctl proposals decide <id> --approval '<json>' | --approval-file <path>
+`;
+
+async function main(): Promise<void> {
+  const { positional, flags, help } = parseArgv(process.argv.slice(2));
+  if (help || positional.length === 0) {
+    process.stdout.write(USAGE);
+    return;
+  }
+  const [group, ...rest] = positional;
+
+  if (group === "facts") {
+    const kind = rest[0] ?? "security";
+    if (kind === "security") {
+      const data = await request("GET", "/api/security/facts");
+      process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+      return;
+    }
+    if (kind === "network") {
+      const [listeners, firewall, nginx, allowlist] = await Promise.all([
+        request("GET", "/api/network/listeners"),
+        request("GET", "/api/network/firewall"),
+        request("GET", "/api/network/nginx"),
+        request("GET", "/api/network/allowlist"),
+      ]);
+      process.stdout.write(`${JSON.stringify({ listeners, firewall, nginx, allowlist }, null, 2)}\n`);
+      return;
+    }
+    throw new Error(`未知 facts 类型：${kind}（支持 security / network）`);
+  }
+
+  if (group === "proposals") {
+    const sub = rest[0];
+    if (sub === "actions") {
+      const data = await request("GET", "/api/proposals/actions");
+      process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+      return;
+    }
+    if (sub === "list") {
+      const params = new URLSearchParams();
+      if (flags.status) params.set("status", flags.status);
+      if (flags.limit) params.set("limit", flags.limit);
+      const qs = params.toString();
+      const data = await request("GET", `/api/proposals${qs ? `?${qs}` : ""}`);
+      process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+      return;
+    }
+    if (sub === "get") {
+      const id = rest[1];
+      if (!id) throw new Error("缺少提议 id");
+      const data = await request("GET", `/api/proposals/${encodeURIComponent(id)}`);
+      process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+      return;
+    }
+    if (sub === "submit") {
+      const action = flags.action;
+      if (!action) throw new Error("缺少 --action");
+      const args = parseJsonFlag(flags, "args", {});
+      const data = await request("POST", "/api/proposals", {
+        action,
+        args,
+        facts: parseJsonFlag(flags, "facts", []),
+        analysis: flags.analysis ?? "",
+        rollback: flags.rollback ?? "",
+        source: flags.source ?? "cli",
+        supersedes: numberFlag(flags, "supersedes") ?? null,
+        expiresInSec: numberFlag(flags, "expires-in"),
+      });
+      process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+      return;
+    }
+    if (sub === "comment") {
+      const id = rest[1];
+      if (!id) throw new Error("缺少提议 id");
+      const body = flags.body;
+      if (!body) throw new Error("缺少 --body");
+      const data = await request("POST", `/api/proposals/${encodeURIComponent(id)}/comments`, {
+        author: flags.author ?? process.env.USER ?? "anonymous",
+        body,
+      });
+      process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+      return;
+    }
+    if (sub === "decide") {
+      const id = rest[1];
+      if (!id) throw new Error("缺少提议 id");
+      let approval: unknown;
+      if (flags["approval-file"]) {
+        const { readFileSync } = await import("node:fs");
+        try {
+          approval = JSON.parse(readFileSync(flags["approval-file"], "utf8"));
+        } catch {
+          throw new Error("--approval-file 不是合法 JSON 文件");
+        }
+      } else if (flags.approval) {
+        approval = parseJsonFlag(flags, "approval", null);
+      } else {
+        throw new Error("缺少 --approval 或 --approval-file");
+      }
+      const data = await request("POST", `/api/proposals/${encodeURIComponent(id)}/decide`, {
+        approval,
+      });
+      process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+      return;
+    }
+    throw new Error(`未知 proposals 子命令：${sub ?? "(空)"}`);
+  }
+
+  throw new Error(`未知命令：${group}`);
+}
+
+main().catch((error: unknown) => {
+  process.stderr.write(`sysmgr-ctl: ${error instanceof Error ? error.message : String(error)}\n`);
+  process.exit(1);
+});

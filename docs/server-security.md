@@ -5,81 +5,95 @@ sysmgr 在服务器上以同一 core 与模块体系运行，为服务器上的 
 ## 1. 部署形态
 
 - 服务器为 Ubuntu 24.04（云主机，4G 内存），运行用户 `agent`；sysmgr 以用户级 systemd 服务运行，只监听 `127.0.0.1`，与 `codebuddy-service`、`agent-host` 同用户。
-- 特权助手以 system 级 socket 激活服务运行（root，空闲退出），动作白名单与 tier 静态定义在助手侧。
-- Linux 通用模块（`services`、`ports`、`processes`、`storage` 等）直接可用；`packages` 在 Ubuntu 上走 apt 实现（本机 Arch 走 pacman）。本机的项目登记、应用聚合等桌面模块不参与服务器侧功能。
+- 特权助手以 system 级 socket 激活服务运行（root，空闲退出），动作白名单、风险分级与参数约束静态定义在助手侧（`src/modules/proposals/catalog.ts`）。
+- 助手单元的环境变量：
+  - `SYSMGR_OWNER_HOME`：被管理用户（`agent`）的家目录，凭据白名单与设备公钥表相对它定位；
+  - `SYSMGR_AUTHORIZED_KEYS`：设备授权公钥表，默认 `$SYSMGR_OWNER_HOME/Projects/agent/user/remote/authorized_keys`；
+  - `SYSMGR_APPROVAL_ENFORCE=1`：对 `approval` 级动作强制验签并记录单次使用（服务器部署启用；安装时 `SUDO_USER=agent SYSMGR_APPROVAL_ENFORCE=1 bash deploy/install-agent.sh`）；
+  - `SYSMGR_APPROVAL_LEDGER`：已使用批准的单次记录，默认 `/var/lib/sysmgr/approvals-used.log`（root 所有）。
+- Linux 通用模块（`services`、`ports`、`processes`、`storage` 等）直接可用；`packages` 在 Ubuntu 上走 apt 后端（本机 Arch 走 pacman）。
 
 ## 2. 事实面
 
 ### network
 
-- 监听与暴露面：监听套接字、进程归属、回环与公网监听的区分，并与放行登记对账。
+- 监听与暴露面：监听套接字、进程归属、回环与公网监听的区分，并与 `listener` 放行登记对账。
 - nginx 站点、反代目标与 TLS 证书到期时间。
 - nft / ufw 的规则与状态摘要。
 
 ### security
 
-- sshd 生效配置（PermitRootLogin、PasswordAuthentication、Port、AllowUsers 等）。
-- 凭据文件元数据：`agent/user/`、`codebuddy-service/data/`、CodeBuddy CLI 登录态、systemd unit 文件的路径、权限与是否含明文环境变量；只报元数据，不读值、不落值。
-- 登录失败与最近登录摘要；失败的 systemd unit 与核心服务健康。
+- sshd 生效配置（`sshd -T`：PermitRootLogin、PasswordAuthentication、Port、AllowUsers 等）。
+- 凭据文件元数据：`agent/user/`、`codebuddy-service/data/`、CodeBuddy CLI 登录态、nginx 密钥、`~/.ssh`、systemd user unit 的路径、权限与是否含明文环境变量；只报元数据，不读值、不落值。
+- 登录失败与最近登录摘要；失败的 systemd unit。
 - 安全更新计数（apt）；进程与磁盘资源（复用 `processes`、`storage`）。
 - 敏感文件名与近 7 天变更（只给元数据）。
 
 ### 放行登记（用户知识）
 
-- 有意公网监听的端口 / 服务、允许的登录方式、信任的管理来源。
-- 与端口登记同属「用户自己的知识」：实时系统状态不镜像入库，放行登记与端口用途落在 SQLite。
+- `exposure_allow` 表，`kind` 取 `listener`（公网监听，target 形如 `tcp/8443`）、`login`（允许的登录方式）、`admin_source`（信任的管理来源）。
+- 与端口登记同属「用户自己的知识」：实时系统状态不镜像入库，放行登记落在 SQLite。
 
 ### 事实与判断的分界
 
-- sysmgr 只给客观事实与确定性候选（公网监听不在放行登记、凭据文件权限过宽、sshd 危险配置、安全更新积压、失败 unit），候选不是最终提议。
+- sysmgr 只给客观事实与确定性候选（公网监听不在放行登记、凭据文件权限过宽、sshd 危险配置、安全更新积压、失败 unit 等），候选不是最终提议。
 - 「是否可疑、优先级、该不该关、改成什么」由 agent 判断，分析文字归 agent。
 - 提议里的事实证据必须引用 sysmgr 采集的 fact；agent 文字不能替代事实。
 
 ## 3. 动作分级
 
-分级静态定义在助手自己的动作清单里，不信任调用方，也不由 agent 自行申报。
+分级与参数约束静态定义在动作清单（`src/modules/proposals/catalog.ts`），助手与提议模块共用同一份定义；不信任调用方，也不由 agent 自行申报。
 
-### 自动执行（低风险、收窄）
+### 自动执行（`tier = auto`，低风险、收窄）
 
-- 封禁单个源 IP：带 TTL、可撤销；护栏为不封当前管理连接来源与放行登记中的来源。
-- 凭据、私钥、token 文件权限收紧至 0600：只收紧不放松。
-- 重启异常退出的服务（与 `services` 模块的单元重启同义）。
+| 动作 id | 参数 | 说明 |
+|---|---|---|
+| `services.restart` | `unit` | 重启服务单元 |
+| `services.reset-failed` | `unit` | 重置失败单元的失败状态 |
+| `security.tightenPermissions` | `path` | 对凭据白名单路径执行 `chmod go-rwx`（只收紧） |
+| `network.blockIp` | `ip` | 单个源 IP 插入 iptables/ip6tables `INPUT` DROP（拒绝回环地址） |
+| `network.unblockIp` | `ip` | 移除对应 DROP 规则 |
 
-以上动作一律带执行前快照、执行后校验、可回滚，并记录执行结果。
+### 必须提议（`tier = approval`，高风险）
 
-### 必须提议（高风险）
+| 动作 id | 参数 | 说明 |
+|---|---|---|
+| `services.start` | `unit` | 启动 systemd 单元 |
+| `services.stop` | `unit` | 停止 systemd 单元 |
+| `services.enable` | `unit` | 启用开机自启 |
+| `services.disable` | `unit` | 禁用开机自启 |
+| `services.reload` | `unit` | 重载单元配置 |
 
-- 修改 sshd 配置（禁密码登录、改端口、AllowUsers 等）。
-- 修改防火墙策略（默认策略、开 / 关端口、启用 ufw）。
-- 安装 / 升级软件包，包括安全更新。
-- 停止 / 禁用 / 启动公网监听服务。
-- 修改监听地址或 nginx / TLS 配置（如 0.0.0.0 改为 127.0.0.1）。
-- 增删设备授权、修改凭据。
-- 封禁 CIDR 段或批量 IP。
+其余高风险方向（改 sshd 配置、改防火墙策略、安装/升级软件包、改监听地址或 nginx/TLS 配置、增删设备授权或凭据、批量封禁 CIDR）按同一机制进入清单：先登记动作与执行器，才可经提议与签名批准执行。
 
 ## 4. 提议
 
-提议是 sysmgr 的领域对象，真值落在 SQLite。
+提议是 sysmgr 的领域对象，真值落在 SQLite（`proposal`、`proposal_comment`）。
 
-- **字段**：动作 id、参数、引用的 fact、分析建议、回滚方式、来源、创建 / 过期时间、状态。
-- **状态**：`待议 → 已决定（批准 / 拒绝 / 选了某方案）→ 已执行 / 执行失败 / 已回滚`；另有 `过期`、`被替代`。
-- **只增不改**：提议正文不可变。要改参数或换动作就提交新提议，并标 `替代` 旧提议，旧提议变为 `被替代`。需要并列选择时提交相互替代的多个提议，各自带代价与回滚，用户选一个签。
+- **字段**：动作 id、参数（规范化 JSON）、参数哈希、引用的 fact、分析建议、回滚方式、来源、创建 / 过期时间、状态、决定信息、执行结果。
+- **状态**：`pending → approved → executed / failed`；`pending → rejected`；另有 `expired`、`superseded`、`rolled_back`。
+- **只增不改**：提议正文不可变。要改参数或换动作就提交新提议，并标 `supersedes` 旧提议，旧提议变 `superseded`。需要并列选择时提交相互替代的多个提议，各自带代价与回滚，用户选一个签。
 - **意见**：任何能读到提议的 agent 可追加意见——支持、反对、补充证据、风险点、执行注意——带作者与时间；只是附件，不改变提议。
-- **过期**：待议提议到期自动变 `过期`，不自动执行任何事。
+- **过期**：默认有效期 7 天（60 秒～30 天可调）；到期待议提议变 `expired`，不自动执行任何事。
 
 ## 5. 决定与执行
 
-- **决定 = 设备身份签名**：手机用设备密钥（Android Keystore 的 ECDSA P-256）签「提议 id + 动作 id + 参数规范化哈希 + 选择 + 过期时间」。
+- **决定 = 设备身份签名**：按 agent-specs `docs/v2/identity/approval.md` —— 手机用与远程控制同一把设备密钥对「提议 id + 动作 id + 参数规范化哈希 + 选择 + 过期时间」签名。
 - **可信公钥**：取自 `agent` 的 `user/remote/authorized_keys`（既有已授权设备公钥表），不另建设备登记。
-- **验签在执行点**：助手校验 tier；高危动作的请求必须带有效设备签名，验签通过并命中单次使用记录（按提议 id / 签名去重，防重放）后才执行。sysmgr 路由、codebuddy 或任何同用户进程即便直连助手 socket，也拿不到有效签名，闸门不被绕过。
+- **验签在执行点**：助手校验动作分级与参数白名单；`approval` 级动作在 `SYSMGR_APPROVAL_ENFORCE=1` 时要求请求携带批准载荷，助手独立验签、核对动作与参数哈希、检查过期，并以提议 id 记录单次使用（`SYSMGR_APPROVAL_LEDGER`，防重放）。sysmgr 路由、codebuddy 或任何同用户进程即便直连助手 socket，也拿不到有效签名，闸门不被绕过。
 - **决定可经任意渠道搬运**：签名绑定所批内容，`agent-host`、`codebuddy` 转交或手工粘贴均可；通道只负责运输，不负责认证。
 - **读与评论**：同设备渠道（本机回环、`agent-host` 代理手机）均可读取提议与追加意见，不要求签名。
-- **执行**：决定落定后由助手按动作白名单执行，结果（成功 / 失败 / 回滚）写回提议。
+- **执行**：提议模块校验签名后调用助手；助手再次验签后按动作白名单执行，结果（成功 / 失败）写回提议。
 
 ## 6. 分工与消费
 
 - **sysmgr**：事实采集、确定性候选、提议存储与流转、受控执行。
-- **codebuddy**：`server-audit` 读事实、做归因与优先级、写分析与建议，经 HTTP / CLI 提交提议与意见；审查报告留在 `codebuddy-service` 报告历史，提议进 sysmgr。
+- **codebuddy**：`server-audit` 读事实、做归因与优先级、写分析与建议，经 CLI / HTTP 提交提议与意见；审查报告留在 `codebuddy-service` 报告历史，提议进 sysmgr。
 - **agent-host 与手机**：经同设备渠道拉取提议、追加意见、转交签名决定。
-- **接口**：HTTP API（`/api/network/*`、`/api/security/*`、`/api/proposals/*`）加薄 CLI 封装（列表、详情、提交、评论、决定转交）；MCP 作为可选的薄壳，按跨实现复用需要再加。
-- **待定**：`proposals` 模块的接口、提议默认过期时长、动作分级在助手侧的实现、手机端签名能力与签名载荷的规范化细节。
+- **接口**：HTTP API（`/api/network/*`、`/api/security/*`、`/api/proposals/*`）加薄 CLI `sysmgr-ctl`（`facts security|network`、`proposals actions|list|get|submit|comment|decide`）；MCP 作为可选的薄壳，按跨实现复用需要再加。
+
+## 7. 待定
+
+- `mobile-agent` 侧用设备密钥对批准载荷签名的实现与真机联调（规范已在 agent-specs v2 成文）。
+- 其余高风险动作（sshd、防火墙策略、软件更新、nginx/TLS、设备授权）的执行器。
+- 提议的细分编辑与多方案 UI 呈现留待实际使用中调整。

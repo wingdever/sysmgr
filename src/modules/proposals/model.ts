@@ -1,0 +1,237 @@
+import { readFileSync } from "node:fs";
+import type { DatabaseSync } from "node:sqlite";
+import { argsHashOf, canonicalizeJson, verifyApproval } from "../../core/approval.ts";
+import { config } from "../../core/config.ts";
+import { callAgent } from "../../core/privileged.ts";
+import { getAction, requiresApproval, validateActionArgs } from "./catalog.ts";
+import * as store from "./store.ts";
+import type {
+  Proposal,
+  ProposalComment,
+  ProposalDetail,
+  ProposalResult,
+  ProposalStatus,
+  SubmitProposalInput,
+} from "./types.ts";
+
+export const DEFAULT_EXPIRES_SEC = 7 * 24 * 3600;
+export const MIN_EXPIRES_SEC = 60;
+export const MAX_EXPIRES_SEC = 30 * 24 * 3600;
+
+export type SubmitOutcome = { ok: true; proposal: Proposal } | { ok: false; error: string };
+
+/** 提交一条新的高风险动作提议（只接受 approval 级动作；参数经静态校验并规范化）。 */
+export function submitProposal(
+  db: DatabaseSync,
+  input: SubmitProposalInput,
+  now = Date.now(),
+): SubmitOutcome {
+  const def = getAction(input.action);
+  if (!def) return { ok: false, error: `未登记的动作：${input.action}` };
+  if (!requiresApproval(input.action)) {
+    return { ok: false, error: `动作 ${input.action} 属于自动执行（低风险），无需提议` };
+  }
+  const validated = validateActionArgs(input.action, input.args);
+  if (!validated.ok) return { ok: false, error: validated.error };
+
+  let argsJson: string;
+  let argsHash: string;
+  try {
+    argsJson = canonicalizeJson(validated.args);
+    argsHash = argsHashOf(validated.args);
+  } catch (error) {
+    return { ok: false, error: (error as Error).message };
+  }
+
+  const expiresInSec = Math.min(
+    MAX_EXPIRES_SEC,
+    Math.max(MIN_EXPIRES_SEC, Math.trunc(input.expiresInSec ?? DEFAULT_EXPIRES_SEC)),
+  );
+  const facts = Array.isArray(input.facts) ? input.facts.slice(0, 100) : [];
+  const analysis = typeof input.analysis === "string" ? input.analysis.slice(0, 8000) : "";
+  const rollback = typeof input.rollback === "string" ? input.rollback.slice(0, 4000) : "";
+  const source = typeof input.source === "string" ? input.source.slice(0, 200) : "";
+
+  let supersedes: number | null = null;
+  if (input.supersedes !== undefined && input.supersedes !== null) {
+    if (!Number.isInteger(input.supersedes) || input.supersedes <= 0) {
+      return { ok: false, error: "supersedes 必须是正整数" };
+    }
+    store.expirePending(db, now, input.supersedes);
+    const old = store.getProposal(db, input.supersedes);
+    if (!old) return { ok: false, error: `被替代的提议不存在：${input.supersedes}` };
+    if (old.status !== "pending" && old.status !== "expired") {
+      return { ok: false, error: `提议 ${old.id} 已是 ${old.status}，不能被替代` };
+    }
+    supersedes = old.id;
+  }
+
+  const id = store.insertProposal(db, {
+    action: input.action,
+    argsJson,
+    argsHash,
+    factsJson: JSON.stringify(facts),
+    analysis,
+    rollback,
+    source,
+    supersedes,
+    createdAt: now,
+    expiresAt: now + expiresInSec * 1000,
+  });
+  if (supersedes !== null) store.markSuperseded(db, supersedes, now);
+  return { ok: true, proposal: store.getProposal(db, id) as Proposal };
+}
+
+/** 列出提议（先做惰性过期）。 */
+export function listProposals(
+  db: DatabaseSync,
+  opts: { status?: ProposalStatus; limit?: number; offset?: number } = {},
+  now = Date.now(),
+): Proposal[] {
+  store.expirePending(db, now);
+  return store.listProposals(db, opts);
+}
+
+/** 提议详情（含意见）。 */
+export function proposalDetail(db: DatabaseSync, id: number, now = Date.now()): ProposalDetail | null {
+  store.expirePending(db, now, id);
+  const proposal = store.getProposal(db, id);
+  if (!proposal) return null;
+  return { ...proposal, comments: store.listComments(db, id) };
+}
+
+/** 给提议追加意见（附件，不改变提议内容与状态）。 */
+export function commentOnProposal(
+  db: DatabaseSync,
+  id: number,
+  author: string,
+  body: string,
+  now = Date.now(),
+): { ok: true; comment: ProposalComment } | { ok: false; status: number; error: string } {
+  const proposal = store.getProposal(db, id);
+  if (!proposal) return { ok: false, status: 404, error: "提议不存在" };
+  const text = body.trim();
+  if (!text) return { ok: false, status: 400, error: "意见内容不能为空" };
+  if (text.length > 4000) return { ok: false, status: 400, error: "意见过长（≤4000 字符）" };
+  const subject = author.trim().slice(0, 100) || "anonymous";
+  return { ok: true, comment: store.addComment(db, id, subject, text, now) };
+}
+
+export interface DecideOptions {
+  now?: number;
+  authorizedKeysText?: string;
+  /** 测试可注入；默认经特权助手执行（助手侧还会独立验签并记录单次使用）。 */
+  execute?: (request: {
+    action: string;
+    args: Record<string, unknown>;
+    approval: unknown;
+  }) => Promise<ProposalResult>;
+}
+
+export type DecideOutcome =
+  | { ok: true; proposal: ProposalDetail }
+  | { ok: false; status: number; error: string; code?: string };
+
+const MAX_RESULT_TEXT = 4000;
+
+function truncateText(text: string | undefined): string | undefined {
+  if (text === undefined) return undefined;
+  return text.length > MAX_RESULT_TEXT ? `${text.slice(0, MAX_RESULT_TEXT)}…（已截断）` : text;
+}
+
+async function defaultExecute(request: {
+  action: string;
+  args: Record<string, unknown>;
+  approval: unknown;
+}): Promise<ProposalResult> {
+  try {
+    const reply = await callAgent({
+      action: request.action,
+      args: request.args,
+      approval: request.approval,
+    });
+    return {
+      ok: reply.ok,
+      code: reply.code,
+      stdout: truncateText(reply.stdout),
+      stderr: truncateText(reply.stderr),
+      ...(reply.error ? { error: reply.error } : {}),
+    };
+  } catch (error) {
+    return { ok: false, error: (error as Error).message };
+  }
+}
+
+/**
+ * 用设备批准签名决定一条提议：
+ * - reject → 直接标拒绝；
+ * - approve → 标批准并经特权助手执行（助手独立验签、查单次使用），结果写回提议。
+ */
+export async function decideProposal(
+  db: DatabaseSync,
+  id: number,
+  approvalInput: unknown,
+  opts: DecideOptions = {},
+): Promise<DecideOutcome> {
+  const now = opts.now ?? Date.now();
+  store.expirePending(db, now, id);
+  const proposal = store.getProposal(db, id);
+  if (!proposal) return { ok: false, status: 404, error: "提议不存在" };
+  if (proposal.status !== "pending") {
+    return {
+      ok: false,
+      status: 409,
+      error: `提议当前状态为 ${proposal.status}，不可再决定`,
+      code: "proposal_not_pending",
+    };
+  }
+
+  let authorizedKeysText = opts.authorizedKeysText;
+  if (authorizedKeysText === undefined) {
+    try {
+      authorizedKeysText = readFileSync(config.authorizedKeys, "utf8");
+    } catch {
+      return { ok: false, status: 500, error: `无法读取设备授权公钥表：${config.authorizedKeys}` };
+    }
+  }
+
+  const verified = verifyApproval({
+    approval: approvalInput,
+    action: proposal.action,
+    args: proposal.args,
+    authorizedKeysText,
+    now,
+  });
+  if (!verified.ok) {
+    return { ok: false, status: 400, error: verified.message, code: verified.code };
+  }
+  if (verified.approval.proposalId !== proposal.id) {
+    return {
+      ok: false,
+      status: 400,
+      error: "批准的提议 id 与目标提议不一致",
+      code: "approval_mismatch",
+    };
+  }
+
+  const choice = verified.approval.choice;
+  store.setDecision(db, id, {
+    status: choice === "approve" ? "approved" : "rejected",
+    choice,
+    device: verified.device,
+    signature: verified.approval.signature,
+    now,
+    closedAt: choice === "reject" ? now : null,
+  });
+
+  if (choice === "approve") {
+    const execute = opts.execute ?? defaultExecute;
+    const result = await execute({
+      action: proposal.action,
+      args: proposal.args,
+      approval: approvalInput,
+    });
+    store.setExecutionResult(db, id, result, Date.now());
+  }
+  return { ok: true, proposal: proposalDetail(db, id, now) as ProposalDetail };
+}

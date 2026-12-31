@@ -1,0 +1,121 @@
+import { isIP } from "node:net";
+import { config } from "../../core/config.ts";
+import { isValidUnitName } from "../../core/exec.ts";
+import { credentialTargets } from "../security/targets.ts";
+
+/**
+ * 动作清单：每个可经特权助手执行的动作的静态风险分级与参数约束。
+ *
+ * - tier = "auto"     低风险、收窄型动作：可在护栏约束下直接执行；
+ * - tier = "approval" 高风险动作：必须带设备批准签名（提议决定）才能执行。
+ *
+ * 分级与参数校验是静态的，不信任调用方，也不由 agent 自行申报。
+ * 详见 docs/server-security.md。
+ */
+
+export type RiskTier = "auto" | "approval";
+
+export interface ActionDef {
+  id: string;
+  tier: RiskTier;
+  description: string;
+  /** 参数表：字段名 → 类型。只接受这里声明的字段。 */
+  args: Record<string, "string" | "number">;
+}
+
+export const ACTIONS: readonly ActionDef[] = [
+  // systemd 用户/系统单元：重启与清理失败属低风险；启停/禁用/改配置风格操作需批准
+  { id: "services.restart", tier: "auto", description: "重启服务单元", args: { unit: "string" } },
+  { id: "services.reset-failed", tier: "auto", description: "重置失败单元的失败状态", args: { unit: "string" } },
+  { id: "services.start", tier: "approval", description: "启动 systemd 单元", args: { unit: "string" } },
+  { id: "services.stop", tier: "approval", description: "停止 systemd 单元", args: { unit: "string" } },
+  { id: "services.enable", tier: "approval", description: "启用 systemd 单元开机自启", args: { unit: "string" } },
+  { id: "services.disable", tier: "approval", description: "禁用 systemd 单元开机自启", args: { unit: "string" } },
+  { id: "services.reload", tier: "approval", description: "重载 systemd 单元配置", args: { unit: "string" } },
+
+  // 凭据文件权限收紧（只收紧、且限于白名单凭据路径）
+  {
+    id: "security.tightenPermissions",
+    tier: "auto",
+    description: "收紧凭据/密钥路径权限（chmod go-rwx，仅白名单路径）",
+    args: { path: "string" },
+  },
+
+  // 封禁 / 解封单个源 IP（仅限单个 IP，不接受网段）
+  { id: "network.blockIp", tier: "auto", description: "封禁单个源 IP（iptables/ip6tables 插入 DROP）", args: { ip: "string" } },
+  { id: "network.unblockIp", tier: "auto", description: "解封单个源 IP（移除对应 DROP 规则）", args: { ip: "string" } },
+];
+
+export function getAction(id: string): ActionDef | undefined {
+  return ACTIONS.find((action) => action.id === id);
+}
+
+/** 该动作是否必须带设备批准签名。未登记的动作按"需要批准"处理（默认拒绝）。 */
+export function requiresApproval(action: string): boolean {
+  const def = getAction(action);
+  return def ? def.tier === "approval" : true;
+}
+
+export type ArgsValidation =
+  | { ok: true; args: Record<string, unknown> }
+  | { ok: false; error: string };
+
+/** 校验动作参数：动作必须登记；只接受声明的字段且做语义检查。 */
+export function validateActionArgs(action: string, rawArgs: unknown): ArgsValidation {
+  const def = getAction(action);
+  if (!def) return { ok: false, error: `未登记的动作：${action}` };
+  if (typeof rawArgs !== "object" || rawArgs === null || Array.isArray(rawArgs)) {
+    return { ok: false, error: "args 必须是 JSON 对象" };
+  }
+  const args = rawArgs as Record<string, unknown>;
+  for (const key of Object.keys(args)) {
+    if (!(key in def.args)) return { ok: false, error: `动作 ${action} 不接受参数 ${key}` };
+  }
+  const out: Record<string, unknown> = {};
+  const isServiceAction = action.startsWith("services.");
+  for (const [key, type] of Object.entries(def.args)) {
+    const value = args[key];
+    if (value === undefined) {
+      if (key === "unit" && isServiceAction) {
+        return { ok: false, error: "非法单元名：缺少 unit 参数" };
+      }
+      return { ok: false, error: `缺少参数 ${key}` };
+    }
+    if (type === "number") {
+      if (typeof value !== "number" || !Number.isInteger(value)) {
+        return { ok: false, error: `参数 ${key} 必须是整数` };
+      }
+    } else if (typeof value !== "string" || !value) {
+      if (key === "unit" && isServiceAction) {
+        return { ok: false, error: "非法单元名：unit 必须是非空字符串" };
+      }
+      return { ok: false, error: `参数 ${key} 必须是非空字符串` };
+    }
+    out[key] = value;
+  }
+  return validateSemantics(action, out);
+}
+
+function validateSemantics(action: string, args: Record<string, unknown>): ArgsValidation {
+  if (action.startsWith("services.")) {
+    const unit = args.unit as string;
+    if (!isValidUnitName(unit)) return { ok: false, error: `非法单元名：${unit}` };
+    return { ok: true, args };
+  }
+  if (action === "security.tightenPermissions") {
+    const path = args.path as string;
+    const allowed = credentialTargets(config.ownerHome).some((target) => target.path === path);
+    if (!allowed) return { ok: false, error: `路径不在凭据白名单内：${path}` };
+    return { ok: true, args };
+  }
+  if (action === "network.blockIp" || action === "network.unblockIp") {
+    const ip = args.ip as string;
+    if (isIP(ip) === 0) return { ok: false, error: `非法 IP：${ip}` };
+    const lower = ip.toLowerCase();
+    if (lower === "127.0.0.1" || lower === "::1" || lower.startsWith("127.")) {
+      return { ok: false, error: "不允许封禁回环地址" };
+    }
+    return { ok: true, args };
+  }
+  return { ok: true, args };
+}

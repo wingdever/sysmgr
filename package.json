@@ -11,6 +11,7 @@
   "scripts": {
     "start": "node src/index.ts",
     "dev": "node --watch src/index.ts",
+    "ctl": "node src/cli.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --test tests/"
   },

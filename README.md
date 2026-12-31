@@ -14,7 +14,8 @@ Arch Linux 的 **系统管理 Web 控制台**：核心（core）+ 插件式功�
 > `storage`（磁盘 / 分区 / **未挂载分区** / 挂载点 / 目录占用）、
 > `processes`（本机进程：谁在跑 / 吃多少 CPU·内存 / 父子关系；只读观察）、
 > `network`（服务器网络事实：监听暴露面、nft/ufw、nginx/TLS、放行登记）、
-> `security`（服务器安全事实：sshd 配置、凭据权限、登录摘要、更新、失败单元、敏感变更）。
+> `security`（服务器安全事实：sshd 配置、凭据权限、登录摘要、更新、失败单元、敏感变更）、
+> `proposals`（高危动作提议：多方意见、设备签名决定、助手验签后受控执行）。
 
 ## 快速开始
 
@@ -79,6 +80,8 @@ modules/       功能模块（插件）
   processes/   本机进程（列表 / 进程树 / 详情；只读观察，无表）
   network/     服务器网络事实（监听暴露面 / 防火墙 / nginx 与 TLS；放行登记表 exposure_allow）
   security/    服务器安全事实（sshd / 凭据权限元数据 / 登录摘要 / 更新 / 敏感变更；只读，无表）
+  proposals/   高危动作提议（动作分级 catalog / 提议与意见表 proposal、proposal_comment / 设备签名决定）
+  cli.ts       sysmgr-ctl：HTTP API 的薄 CLI（facts / proposals）
 helper/        特权执行器（root；unix socket + 白名单动作，socket 激活、空闲退出）
 web/           前端外壳 + 各模块视图（/modules/<id>.js，自带 <id>.css）
 ```
@@ -141,7 +144,9 @@ sysmgr/
 │   │   │   └── index.ts / routes.ts / model.ts（lsblk/findmnt/du 解析）/ types.ts
 │   │   ├── processes/        模块：本机进程（列表/树/详情；全只读，无表）
 │   │   ├── network/          模块：服务器网络事实（监听/防火墙/nginx/TLS + 放行登记）
-│   │   └── security/         模块：服务器安全事实（sshd/凭据权限/登录/更新/敏感变更）
+│   │   ├── security/         模块：服务器安全事实（sshd/凭据权限/登录/更新/敏感变更）
+│   │   └── proposals/        模块：高危动作提议（动作分级 + 意见 + 设备签名决定）
+│   ├── cli.ts                sysmgr-ctl：HTTP API 的薄 CLI
 │   │       └── index.ts / routes.ts / model.ts（/proc 解析）/ types.ts
 │   └── helper/               特权执行器（root）：actions.ts（白名单）+ agent.ts（socket 服务）
 ├── web/
@@ -200,9 +205,10 @@ sysmgr/
 - **Phase 3（已开始）** 更多模块：`storage`、`unmanaged-services`、`processes`
   **已完成**（均全只读）；
   `network`、`journal`、`hardware`…按痛点排序。
-- **服务器安全方向**：`network`、`security` 事实模块已完成（服务器 Ubuntu 上 `packages`
-  走 apt 后端）；`proposals` 模块、动作分级与设备签名决定仍待实现，设计见
-  [docs/server-security.md](docs/server-security.md)。
+- **服务器安全方向**：`network`、`security` 事实模块、`proposals` 提议模块、
+  动作分级与助手内设备签名验签已落地（服务器 Ubuntu 上 `packages` 走 apt 后端），
+  接口为 HTTP API + `sysmgr-ctl` CLI；设计见 [docs/server-security.md](docs/server-security.md)。
+  手机端签名实现与更多高风险动作执行器按需补齐。
 
 > ⛔ **范围约束**：暂不实现安全/鉴权/保密类功能（CSRF、会话、审计等），按"无恶意攻击"假设推进。
 > 但**权限分层照做**——Web 服务绝不 root、提权收敛到独立助手。

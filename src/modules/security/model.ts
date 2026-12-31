@@ -5,6 +5,7 @@ import { config } from "../../core/config.ts";
 import { run, which } from "../../core/exec.ts";
 import { agentAvailable, callAgent } from "../../core/privileged.ts";
 import { parseAptUpgradable } from "../packages/apt.ts";
+import { credentialTargets } from "./targets.ts";
 import type {
   AcceptedLogin,
   CredentialFact,
@@ -202,42 +203,6 @@ function readUidMap(): Map<number, string> {
   return map;
 }
 
-interface CredTarget {
-  path: string;
-  label: string;
-  kind: "file" | "dir";
-}
-
-function credentialTargets(): CredTarget[] {
-  const home = homedir();
-  const targets: CredTarget[] = [
-    { path: join(home, "Projects/agent/user/providers.json"), label: "agent providers.json", kind: "file" },
-    { path: join(home, "Projects/agent/user/remote/host_key"), label: "agent 主机私钥", kind: "file" },
-    { path: join(home, "Projects/agent/user/remote/authorized_keys"), label: "已授权设备公钥表", kind: "file" },
-    { path: join(home, "Projects/agent/data"), label: "agent 数据目录", kind: "dir" },
-    { path: join(home, "Projects/codebuddy-service/data/service-token"), label: "codebuddy-service 令牌", kind: "file" },
-    { path: join(home, "Projects/codebuddy-service/data"), label: "codebuddy-service 数据目录", kind: "dir" },
-    {
-      path: join(home, ".local/share/CodeBuddyExtension/Data/Public/auth/Tencent-Cloud.coding-copilot.info"),
-      label: "CodeBuddy CLI 登录态",
-      kind: "file",
-    },
-    { path: join(home, ".ssh"), label: "~/.ssh 目录", kind: "dir" },
-    { path: join(home, ".ssh/authorized_keys"), label: "~/.ssh/authorized_keys", kind: "file" },
-    { path: join(home, ".ssh/config"), label: "~/.ssh/config", kind: "file" },
-  ];
-  try {
-    for (const name of readdirSync("/etc/nginx/ssl")) {
-      if (/\.(key|pem)$/i.test(name)) {
-        targets.push({ path: join("/etc/nginx/ssl", name), label: `nginx 密钥 ${name}`, kind: "file" });
-      }
-    }
-  } catch {
-    // /etc/nginx/ssl 不存在或不可读：忽略
-  }
-  return targets;
-}
-
 const SECRET_ENV_RE = /(TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|CREDENTIAL)/i;
 
 /** 凭据与密钥文件权限元数据（只给路径、权限、是否存在；不读值）。 */
@@ -246,7 +211,7 @@ export function credentialsFacts(): CredentialsFacts {
   const items: CredentialFact[] = [];
   const notes: string[] = [];
 
-  for (const target of credentialTargets()) {
+  for (const target of credentialTargets(homedir())) {
     const expectedMode = target.kind === "dir" ? "700" : "600";
     try {
       const stats = statSync(target.path);
