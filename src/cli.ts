@@ -104,6 +104,11 @@ const USAGE = `sysmgr-ctl — sysmgr HTTP API 薄 CLI（SYSMGR_URL=${BASE}）
   sysmgr-ctl captures delete <id>                删除抓包文件与元数据
   sysmgr-ctl traffic-history [--interface eth0] [--hours 24] [--max-points 240]
                                                  流量历史与疑似尖峰
+  sysmgr-ctl filewatch roots|status                   文件变更：监控目录 / 最近扫描状态
+  sysmgr-ctl filewatch add-root --path <abs> [--note '...'] | remove-root <id>
+  sysmgr-ctl filewatch scan                           立即扫描一轮并记录差分
+  sysmgr-ctl filewatch changes [--hours 24] [--root <id>] [--limit 200]
+                                                 文件变更时间线
   sysmgr-ctl proposals actions                   动作清单与风险分级
   sysmgr-ctl proposals list [--status s] [--limit n]
   sysmgr-ctl proposals get <id>
@@ -193,6 +198,52 @@ async function main(): Promise<void> {
       return;
     }
     throw new Error(`未知 allow 子命令：${sub ?? "(空)"}（支持 list / add / delete）`);
+  }
+
+  if (group === "filewatch") {
+    const sub = rest[0];
+    if (sub === "roots") {
+      const data = await request("GET", "/api/filewatch/roots");
+      process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+      return;
+    }
+    if (sub === "add-root") {
+      if (!flags.path) throw new Error("缺少 --path");
+      const data = await request("POST", "/api/filewatch/roots", {
+        path: flags.path,
+        note: flags.note ?? "",
+      });
+      process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+      return;
+    }
+    if (sub === "remove-root") {
+      const id = rest[1];
+      if (!id) throw new Error("缺少根目录 id");
+      const data = await request("DELETE", `/api/filewatch/roots/${encodeURIComponent(id)}`);
+      process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+      return;
+    }
+    if (sub === "scan") {
+      const data = await request("POST", "/api/filewatch/scan", {});
+      process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+      return;
+    }
+    if (sub === "status") {
+      const data = await request("GET", "/api/filewatch/status");
+      process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+      return;
+    }
+    if (sub === "changes") {
+      const params = new URLSearchParams();
+      if (flags.hours) params.set("hours", flags.hours);
+      if (flags.root) params.set("rootId", flags.root);
+      if (flags.limit) params.set("limit", flags.limit);
+      const qs = params.toString();
+      const data = await request("GET", `/api/filewatch/changes${qs ? `?${qs}` : ""}`);
+      process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+      return;
+    }
+    throw new Error(`未知 filewatch 子命令：${sub ?? "(空)"}`);
   }
 
   if (group === "traffic-history") {

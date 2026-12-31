@@ -36,6 +36,12 @@ sysmgr 在服务器上以同一 core 与模块体系运行，为服务器上的 
 - 安全更新计数（apt）；进程与磁盘资源（复用 `processes`、`storage`）。
 - 敏感文件名与近 7 天变更（只给元数据）。
 
+### filewatch（文件系统变更时间线）
+
+- 独立的 `filewatch` 模块：按 `SYSMGR_FILEWATCH_SCAN_SEC`（默认 60 秒）对监控根目录（默认 `~/.ssh`、`~/.config/systemd/user`、`~/Projects/agent/user`、`/etc/ssh`、`/etc/nginx`、`/etc/systemd/system`，可增删）做元数据快照（类型/大小/mtime/权限/属主；≤256KB 的文件附内容 SHA-256，不读大文件、不存内容），与上次快照差分出 `added / removed / modified` 事件并写 `fs_change`（默认保留 30 天）。
+- 首次扫描某根目录只做基线不产生变更；目录自身 size/mtime 变化不计入事件。`GET /api/filewatch/changes?hours=24`、`/roots`、`/status`，`POST /api/filewatch/scan` 立即扫描；CLI `filewatch roots|add-root|remove-root|scan|changes|status`；Web 侧有「文件变更」页。
+- 只能读到当前用户有权限的路径（/etc 下 root-only 项会记为不可读跳过）；根目录在 `watch_root` 表（用户知识）。
+
 ### 放行登记（用户知识）
 
 - `exposure_allow` 表，`kind` 取 `listener`（公网监听，target 形如 `tcp/8443`）、`login`（允许的登录方式）、`admin_source`（信任的管理来源）。

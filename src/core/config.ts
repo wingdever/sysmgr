@@ -80,6 +80,13 @@ export const config = {
   tcpdump: process.env.SYSMGR_TCPDUMP ?? "/usr/bin/tcpdump",
   timeoutBin: process.env.SYSMGR_TIMEOUT ?? "/usr/bin/timeout",
 
+  /** 文件系统变更监控：扫描间隔（秒）、单根最大深度与条目数、哈希上限、变更保留小时。 */
+  filewatchScanSec: Number(process.env.SYSMGR_FILEWATCH_SCAN_SEC ?? 60),
+  filewatchMaxDepth: Number(process.env.SYSMGR_FILEWATCH_MAX_DEPTH ?? 6),
+  filewatchMaxEntries: Number(process.env.SYSMGR_FILEWATCH_MAX_ENTRIES ?? 5000),
+  filewatchHashMaxBytes: Number(process.env.SYSMGR_FILEWATCH_HASH_MAX_BYTES ?? 262144),
+  filewatchRetentionHours: Number(process.env.SYSMGR_FILEWATCH_RETENTION_HOURS ?? 720),
+
   /**
    * 特权助手（root）监听的 unix socket 路径。
    * 系统级写操作经此转发；未安装助手时该路径不存在（见 docs/services.md）。

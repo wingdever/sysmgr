@@ -12,6 +12,7 @@ import { processesModule } from "./modules/processes/index.ts";
 import { networkModule } from "./modules/network/index.ts";
 import { securityModule } from "./modules/security/index.ts";
 import { proposalsModule } from "./modules/proposals/index.ts";
+import { filewatchModule } from "./modules/filewatch/index.ts";
 
 /**
  * 组合根（composition root）：在此装配 core 与所有模块。
@@ -31,5 +32,6 @@ export const registry = createRegistry([
   networkModule,
   securityModule,
   proposalsModule,
+  filewatchModule,
   // 未来: journalModule, ...
 ]);

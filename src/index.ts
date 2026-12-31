@@ -4,6 +4,7 @@ import { migrate, openDatabase } from "./core/db.ts";
 import { startServer } from "./core/server.ts";
 import { dispatchDueProposals } from "./modules/proposals/model.ts";
 import { recordTrafficSample } from "./modules/network/model.ts";
+import { scanAll as filewatchScanAll } from "./modules/filewatch/model.ts";
 
 // 打开数据库并应用迁移（幂等）。
 const db = openDatabase(config.dbPath);
@@ -38,3 +39,15 @@ setInterval(() => {
     console.error(`流量采样失败：${error instanceof Error ? error.message : String(error)}`);
   }
 }, SAMPLE_INTERVAL_MS);
+
+// 文件系统变更时间线：启动后数秒做首轮（基线）扫描，之后按间隔扫描差分。
+const FILEWATCH_INTERVAL_MS = Math.max(10, config.filewatchScanSec) * 1000;
+const runFilewatch = () => {
+  try {
+    filewatchScanAll(db);
+  } catch (error) {
+    console.error(`文件变更扫描失败：${error instanceof Error ? error.message : String(error)}`);
+  }
+};
+setTimeout(runFilewatch, 3_000).unref?.();
+setInterval(runFilewatch, FILEWATCH_INTERVAL_MS);
