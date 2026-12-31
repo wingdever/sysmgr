@@ -16,14 +16,15 @@ export function buildExecutorPrompt(proposal: Proposal): string {
     proposal.facts.length ? `引用事实: ${JSON.stringify(proposal.facts)}` : "",
     "",
     "执行要求：",
-    `1. 调用 \`${cli} proposals run ${proposal.id}\` 执行已批准动作（需要 root 的步骤由 sysmgr 特权助手验签后完成），并查看输出是否成功。`,
-    `2. 需要收尾时（如确认服务恢复、重启失败单元），只能用 \`${cli} auto --action <动作> --args '<json>'\` 中 tier=auto 的低风险动作。`,
-    `3. 发现前置条件不满足、不应执行时，调用 \`${cli} proposals finish ${proposal.id} --fail --summary '<原因>'\` 结束提议，不要强行执行。`,
-    "4. 不要执行未授权的高风险操作，不要修改提议内容或重新签名；其它问题写进报告，由用户另提提议。",
-    "5. 最后给出简明执行报告：做了什么、结果如何、遗留事项。",
-  ]
-    .filter((line) => line !== "")
-    .join("\n");
+    proposal.action === "apt.upgrade"
+      ? `1. 先运行 \`${cli} auto --action apt.update --args '{}'\` 刷新软件包索引（低风险自动动作），再继续下一步。`
+      : "(无额外前置步骤)",
+    `2. 调用 \`${cli} proposals run ${proposal.id}\` 执行已批准动作（需要 root 的步骤由 sysmgr 特权助手验签后完成），并查看输出是否成功。`,
+    `3. 需要收尾时（如确认服务恢复、重启失败单元），只能用 \`${cli} auto --action <动作> --args '<json>'\` 中 tier=auto 的低风险动作。`,
+    `4. 发现前置条件不满足、不应执行时，调用 \`${cli} proposals finish ${proposal.id} --fail --summary '<原因>'\` 结束提议，不要强行执行。`,
+    "5. 不要执行未授权的高风险操作，不要修改提议内容或重新签名；其它问题写进报告，由用户另提提议。",
+    "6. 最后给出简明执行报告：做了什么、结果如何、遗留事项。",
+  ].join("\n");
 }
 
 export type DispatchOutcome =

@@ -53,6 +53,7 @@ sysmgr 在服务器上以同一 core 与模块体系运行，为服务器上的 
 | `security.tightenPermissions` | `path` | 对凭据白名单路径执行 `chmod go-rwx`（只收紧） |
 | `network.blockIp` | `ip` | 单个源 IP 插入 iptables/ip6tables `INPUT` DROP（拒绝回环地址） |
 | `network.unblockIp` | `ip` | 移除对应 DROP 规则 |
+| `apt.update` | 无 | 刷新软件包索引（`apt-get update`；`apt.upgrade` 的前置自动动作） |
 
 ### 必须提议（`tier = approval`，高风险）
 

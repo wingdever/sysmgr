@@ -51,6 +51,8 @@ export const HELPER_ACTIONS: Record<string, ActionBuilder> = {
   // 封禁 / 解封单个源 IP（IPv4 → iptables，IPv6 → ip6tables）
   "network.blockIp": (args) => buildBlockIp("block", args),
   "network.unblockIp": (args) => buildBlockIp("unblock", args),
+  // 刷新软件包索引（低风险自动动作）
+  "apt.update": () => ({ bin: config.aptGet, argv: ["update"], timeoutMs: 300_000 }),
   // 升级待更新软件包（高风险，approval 级：需设备批准签名）
   "apt.upgrade": () => ({
     bin: config.aptGet,

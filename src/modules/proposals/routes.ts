@@ -51,7 +51,7 @@ export const proposalRoutes: readonly Route[] = [
       const validated = validateActionArgs(action, args);
       if (!validated.ok) return badRequest(validated.error);
       try {
-        const reply = await callAgent({ action, args: validated.args });
+        const reply = await callAgent({ action, args: validated.args }, 600_000);
         return { body: { action, args: validated.args, ...reply } };
       } catch (error) {
         return {

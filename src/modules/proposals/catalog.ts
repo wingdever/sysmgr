@@ -60,6 +60,16 @@ export const ACTIONS: readonly ActionDef[] = [
   { id: "network.blockIp", tier: "auto", executor: "helper", description: "封禁单个源 IP（iptables/ip6tables 插入 DROP）", args: { ip: "string" }, factKinds: ["security.loginFailure"] },
   { id: "network.unblockIp", tier: "auto", executor: "helper", description: "解封单个源 IP（移除对应 DROP 规则）", args: { ip: "string" }, factKinds: ["security.loginFailure"] },
 
+  // 刷新软件包索引（低风险：只是刷新索引，不改装任何包；供 apt.upgrade 前置使用）
+  {
+    id: "apt.update",
+    tier: "auto",
+    executor: "helper",
+    description: "刷新软件包索引（apt-get update）",
+    args: {},
+    factKinds: ["security.updates"],
+  },
+
   // 软件更新（高风险且复杂：授权后移交 CodeBuddy agent 执行，含升级、校验与必要时收尾）
   {
     id: "apt.upgrade",
