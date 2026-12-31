@@ -47,5 +47,10 @@ export const proposalsModule: Module = {
       requiresRoot: true,
       description: "解封单个源 IP（自动白名单）",
     },
+    {
+      id: "apt.upgrade",
+      requiresRoot: true,
+      description: "升级全部待更新软件包（高风险，需设备批准签名）",
+    },
   ],
 };

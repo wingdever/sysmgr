@@ -1,5 +1,7 @@
 import type { Route } from "../../core/types.ts";
-import { ACTIONS } from "./catalog.ts";
+import { callAgent } from "../../core/privileged.ts";
+import { ACTIONS, getAction, validateActionArgs } from "./catalog.ts";
+import { computeCandidates } from "./candidates.ts";
 import * as model from "./model.ts";
 import { PROPOSAL_STATUSES, type ProposalStatus } from "./types.ts";
 
@@ -19,6 +21,45 @@ export const proposalRoutes: readonly Route[] = [
     method: "GET",
     path: "/api/proposals/actions",
     handler: () => ({ body: { actions: ACTIONS } }),
+  },
+  {
+    // 确定性候选：由 sysmgr 事实算出的值得关注 / 值得提议的条目
+    method: "GET",
+    path: "/api/proposals/candidates",
+    handler: async (ctx) => ({ body: { items: await computeCandidates(ctx.db) } }),
+  },
+  {
+    // 低风险自动动作的直接执行入口（只接受 tier = auto 的动作）
+    method: "POST",
+    path: "/api/proposals/auto",
+    handler: async (ctx) => {
+      const body = ctx.body;
+      if (typeof body !== "object" || body === null || Array.isArray(body)) {
+        return badRequest("请求体必须是 JSON 对象");
+      }
+      const raw = body as Record<string, unknown>;
+      const action = typeof raw.action === "string" ? raw.action : "";
+      const args =
+        typeof raw.args === "object" && raw.args !== null && !Array.isArray(raw.args)
+          ? (raw.args as Record<string, unknown>)
+          : {};
+      const def = getAction(action);
+      if (!def) return badRequest(`未登记的动作：${action}`);
+      if (def.tier !== "auto") {
+        return badRequest(`动作 ${action} 属于高风险（需设备批准签名），请提交提议并等待签名决定`);
+      }
+      const validated = validateActionArgs(action, args);
+      if (!validated.ok) return badRequest(validated.error);
+      try {
+        const reply = await callAgent({ action, args: validated.args });
+        return { body: { action, args: validated.args, ...reply } };
+      } catch (error) {
+        return {
+          status: 502,
+          body: { ok: false, code: 1, stdout: "", stderr: "", error: (error as Error).message },
+        };
+      }
+    },
   },
   {
     method: "GET",

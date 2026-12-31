@@ -63,8 +63,14 @@ sysmgr 在服务器上以同一 core 与模块体系运行，为服务器上的 
 | `services.enable` | `unit` | 启用开机自启 |
 | `services.disable` | `unit` | 禁用开机自启 |
 | `services.reload` | `unit` | 重载单元配置 |
+| `apt.upgrade` | 无 | 升级全部待更新软件包（`apt-get -y upgrade`，保留现有 conffile 选择） |
 
-其余高风险方向（改 sshd 配置、改防火墙策略、安装/升级软件包、改监听地址或 nginx/TLS 配置、增删设备授权或凭据、批量封禁 CIDR）按同一机制进入清单：先登记动作与执行器，才可经提议与签名批准执行。
+其余高风险方向（改 sshd 配置、改防火墙策略、改监听地址或 nginx/TLS 配置、增删设备授权或凭据、批量封禁 CIDR）按同一机制进入清单：先登记动作与执行器，才可经提议与签名批准执行。
+
+### 确定性候选与自动动作入口
+
+- `GET /api/proposals/candidates`（CLI `candidates`）：由事实直接算出的候选——未放行公网监听（按 protocol/port 去重）、凭据路径权限过宽、sshd 弱配置（root 直登、密码登录、空密码）、安全更新积压、失败的 systemd 单元。每条带规则、严重度、fact 快照与可建议动作（`auto` 或 `approval`）；候选不是正式提议，由消费方判断后再提交。
+- `POST /api/proposals/auto`（CLI `auto --action a --args '{}'`）：低风险自动动作的执行入口，只接受 `tier = auto` 的动作；`approval` 级动作会被拒并提示走提议。执行经特权助手。
 
 ## 4. 提议
 
@@ -90,7 +96,7 @@ sysmgr 在服务器上以同一 core 与模块体系运行，为服务器上的 
 - **sysmgr**：事实采集、确定性候选、提议存储与流转、受控执行。
 - **codebuddy**：`server-audit` 读事实、做归因与优先级、写分析与建议，经 CLI / HTTP 提交提议与意见；审查报告留在 `codebuddy-service` 报告历史，提议进 sysmgr。
 - **agent-host 与手机**：经同设备渠道拉取提议、追加意见、转交签名决定。
-- **接口**：HTTP API（`/api/network/*`、`/api/security/*`、`/api/proposals/*`）加薄 CLI `sysmgr-ctl`（`facts security|network`、`proposals actions|list|get|submit|comment|decide`）；MCP 作为可选的薄壳，按跨实现复用需要再加。
+- **接口**：HTTP API（`/api/network/*`、`/api/security/*`、`/api/proposals/*`）加薄 CLI `sysmgr-ctl`（`facts security|network`、`candidates`、`auto`、`proposals actions|list|get|submit|comment|decide`）；MCP 作为可选的薄壳，按跨实现复用需要再加。
 
 ## 7. 待定
 

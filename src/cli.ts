@@ -89,6 +89,8 @@ const USAGE = `sysmgr-ctl — sysmgr HTTP API 薄 CLI（SYSMGR_URL=${BASE}）
 
 用法：
   sysmgr-ctl facts [security|network]            安全 / 网络结构化事实（默认 security）
+  sysmgr-ctl candidates                          确定性候选（由事实算出的关注项）
+  sysmgr-ctl auto --action a --args '{}'         执行低风险自动动作（tier = auto）
   sysmgr-ctl proposals actions                   动作清单与风险分级
   sysmgr-ctl proposals list [--status s] [--limit n]
   sysmgr-ctl proposals get <id>
@@ -125,6 +127,21 @@ async function main(): Promise<void> {
       return;
     }
     throw new Error(`未知 facts 类型：${kind}（支持 security / network）`);
+  }
+
+  if (group === "candidates") {
+    const data = await request("GET", "/api/proposals/candidates");
+    process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+    return;
+  }
+
+  if (group === "auto") {
+    const action = flags.action;
+    if (!action) throw new Error("缺少 --action");
+    const args = parseJsonFlag(flags, "args", {});
+    const data = await request("POST", "/api/proposals/auto", { action, args });
+    process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+    return;
   }
 
   if (group === "proposals") {

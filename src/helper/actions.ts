@@ -51,6 +51,19 @@ export const HELPER_ACTIONS: Record<string, ActionBuilder> = {
   // 封禁 / 解封单个源 IP（IPv4 → iptables，IPv6 → ip6tables）
   "network.blockIp": (args) => buildBlockIp("block", args),
   "network.unblockIp": (args) => buildBlockIp("unblock", args),
+  // 升级待更新软件包（高风险，approval 级：需设备批准签名）
+  "apt.upgrade": () => ({
+    bin: config.aptGet,
+    argv: [
+      "-y",
+      "-o",
+      "Dpkg::Options::=--force-confdef",
+      "-o",
+      "Dpkg::Options::=--force-confold",
+      "upgrade",
+    ],
+    timeoutMs: 600_000,
+  }),
 
   // 以下为只读事实类动作：固定 argv、无参数、无副作用（仅 root 可读的安全事实）
   "network.ssListening": fixedRead(config.ss, ["-tulpnH"], 15_000),

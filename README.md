@@ -207,8 +207,8 @@ sysmgr/
   `network`、`journal`、`hardware`…按痛点排序。
 - **服务器安全方向**：`network`、`security` 事实模块、`proposals` 提议模块、
   动作分级与助手内设备签名验签已落地（服务器 Ubuntu 上 `packages` 走 apt 后端），
-  接口为 HTTP API + `sysmgr-ctl` CLI；设计见 [docs/server-security.md](docs/server-security.md)。
-  手机端签名实现与更多高风险动作执行器按需补齐。
+  含确定性候选（`candidates`）与低风险自动动作入口（`auto`）；接口为 HTTP API + `sysmgr-ctl` CLI，
+  设计见 [docs/server-security.md](docs/server-security.md)。手机端审批 UI 与更多高风险动作执行器按需补齐。
 
 > ⛔ **范围约束**：暂不实现安全/鉴权/保密类功能（CSRF、会话、审计等），按"无恶意攻击"假设推进。
 > 但**权限分层照做**——Web 服务绝不 root、提权收敛到独立助手。

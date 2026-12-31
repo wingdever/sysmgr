@@ -145,11 +145,14 @@ async function defaultExecute(request: {
   approval: unknown;
 }): Promise<ProposalResult> {
   try {
-    const reply = await callAgent({
-      action: request.action,
-      args: request.args,
-      approval: request.approval,
-    });
+    const reply = await callAgent(
+      {
+        action: request.action,
+        args: request.args,
+        approval: request.approval,
+      },
+      600_000,
+    );
     return {
       ok: reply.ok,
       code: reply.code,

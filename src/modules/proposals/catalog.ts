@@ -44,7 +44,15 @@ export const ACTIONS: readonly ActionDef[] = [
   // 封禁 / 解封单个源 IP（仅限单个 IP，不接受网段）
   { id: "network.blockIp", tier: "auto", description: "封禁单个源 IP（iptables/ip6tables 插入 DROP）", args: { ip: "string" } },
   { id: "network.unblockIp", tier: "auto", description: "解封单个源 IP（移除对应 DROP 规则）", args: { ip: "string" } },
+
+  // 软件更新（高风险：会改动系统软件包）
+  { id: "apt.upgrade", tier: "approval", description: "升级全部待更新软件包（apt-get -y upgrade）", args: {} },
 ];
+
+/** 只列出 approval 级动作清单（供候选与提示）。 */
+export function approvalActions(): readonly ActionDef[] {
+  return ACTIONS.filter((action) => action.tier === "approval");
+}
 
 export function getAction(id: string): ActionDef | undefined {
   return ACTIONS.find((action) => action.id === id);
