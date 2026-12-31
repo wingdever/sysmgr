@@ -5,6 +5,7 @@ import { startServer } from "./core/server.ts";
 import { dispatchDueProposals } from "./modules/proposals/model.ts";
 import { recordTrafficSample } from "./modules/network/model.ts";
 import { scanAll as filewatchScanAll } from "./modules/filewatch/model.ts";
+import { recordMemorySample } from "./modules/memory/model.ts";
 
 // 打开数据库并应用迁移（幂等）。
 const db = openDatabase(config.dbPath);
@@ -51,3 +52,13 @@ const runFilewatch = () => {
 };
 setTimeout(runFilewatch, 3_000).unref?.();
 setInterval(runFilewatch, FILEWATCH_INTERVAL_MS);
+
+// 内存历史采样：按固定间隔写入 memory_sample（保留期滚动清理）。
+const MEMORY_INTERVAL_MS = Math.max(5, config.memorySampleSec) * 1000;
+setInterval(() => {
+  try {
+    recordMemorySample(db);
+  } catch (error) {
+    console.error(`内存采样失败：${error instanceof Error ? error.message : String(error)}`);
+  }
+}, MEMORY_INTERVAL_MS);

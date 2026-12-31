@@ -36,6 +36,12 @@ sysmgr 在服务器上以同一 core 与模块体系运行，为服务器上的 
 - 安全更新计数（apt）；进程与磁盘资源（复用 `processes`、`storage`）。
 - 敏感文件名与近 7 天变更（只给元数据）。
 
+### memory（内存检查）
+
+- 实时事实 `GET /api/memory/facts`：`/proc/meminfo` 细分（总量/可用/空闲/Buffers/Cached/SReclaimable/Shmem/Slab/PageTables/KernelStack/Dirty/Writeback/Commit/Swap/HugePages）、`/proc/pressure/memory` 的 PSI（some/full 的 avg10/60/300）、按 RSS 排序的 Top 进程（复用 processes 解析）；压力等级 `ok / warn（≥85% 或 PSI some avg10≥10）/ high（≥95% 或 ≥30）`。
+- 历史 `GET /api/memory/history?hours=24&maxPoints=240`：每 `SYSMGR_MEMORY_SAMPLE_SEC`（默认 15 秒）写入 `memory_sample`（保留 7 天），分桶聚合返回平均/峰值使用率、最低可用、最高 Swap 使用率与压力时段（≥90% 或 PSI some avg10≥10）。
+- CLI `memory [--top n]` / `memory-history`；Web 有「内存」页（压力提示、使用率条、meminfo 明细、历史曲线、Top 进程）。
+
 ### filewatch（文件系统变更时间线）
 
 - 独立的 `filewatch` 模块：按 `SYSMGR_FILEWATCH_SCAN_SEC`（默认 60 秒）对监控根目录（默认 `~/.ssh`、`~/.config/systemd/user`、`~/Projects/agent/user`、`/etc/ssh`、`/etc/nginx`、`/etc/systemd/system`，可增删）做元数据快照（类型/大小/mtime/权限/属主；≤256KB 的文件附内容 SHA-256，不读大文件、不存内容），与上次快照差分出 `added / removed / modified` 事件并写 `fs_change`（默认保留 30 天）。

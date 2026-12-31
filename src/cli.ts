@@ -123,6 +123,9 @@ const USAGE = `sysmgr-ctl — sysmgr HTTP API 薄 CLI（SYSMGR_URL=${BASE}）
   sysmgr-ctl captures delete <id>                删除抓包文件与元数据
   sysmgr-ctl traffic-history [--interface eth0] [--hours 24] [--max-points 240]
                                                  流量历史与疑似尖峰
+  sysmgr-ctl memory [--top 15]                        内存检查：meminfo 细分 / PSI / Swap / Top 进程
+  sysmgr-ctl memory-history [--hours 24] [--max-points 240]
+                                                 内存使用率历史与压力时段
   sysmgr-ctl filewatch roots|status                   文件变更：监控目录 / 最近扫描状态
   sysmgr-ctl filewatch add-root --path <abs> [--note '...'] | remove-root <id>
   sysmgr-ctl filewatch scan                           立即扫描一轮并记录差分
@@ -217,6 +220,23 @@ async function main(): Promise<void> {
       return;
     }
     throw new Error(`未知 allow 子命令：${sub ?? "(空)"}（支持 list / add / delete）`);
+  }
+
+  if (group === "memory") {
+    const top = numberFlag(flags, "top");
+    const data = await request("GET", `/api/memory/facts${top !== undefined ? `?top=${top}` : ""}`);
+    process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+    return;
+  }
+
+  if (group === "memory-history") {
+    const params = new URLSearchParams();
+    if (flags.hours) params.set("hours", flags.hours);
+    if (flags["max-points"]) params.set("maxPoints", flags["max-points"]);
+    const qs = params.toString();
+    const data = await request("GET", `/api/memory/history${qs ? `?${qs}` : ""}`);
+    process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+    return;
   }
 
   if (group === "filewatch") {

@@ -91,6 +91,10 @@ export const config = {
     .map((item) => item.trim())
     .filter(Boolean),
 
+  /** 内存历史采样间隔（秒）与保留小时。 */
+  memorySampleSec: Number(process.env.SYSMGR_MEMORY_SAMPLE_SEC ?? 15),
+  memoryRetentionHours: Number(process.env.SYSMGR_MEMORY_RETENTION_HOURS ?? 168),
+
   /** 文件系统变更监控：扫描间隔（秒）、单根最大深度与条目数、哈希上限、变更保留小时。 */
   filewatchScanSec: Number(process.env.SYSMGR_FILEWATCH_SCAN_SEC ?? 60),
   filewatchMaxDepth: Number(process.env.SYSMGR_FILEWATCH_MAX_DEPTH ?? 6),
