@@ -43,6 +43,8 @@ export function serveStatic(res: ServerResponse, urlPath: string): boolean {
   res.writeHead(200, {
     "content-type": MIME[extname(target).toLowerCase()] ?? "application/octet-stream",
     "content-length": stat.size,
+    // 静态前端不做强缓存，避免更新后浏览器仍用旧版登录页/脚本
+    "cache-control": "no-cache",
   });
   createReadStream(target).pipe(res);
   return true;
