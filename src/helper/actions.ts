@@ -171,7 +171,7 @@ function ledgerAppend(
   action: string,
   now: number,
 ): void {
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  mkdirSync(dirname(path), { recursive: true, mode: 0o755 });
   const sigHash = createHash("sha256").update(signature).digest("hex");
   appendFileSync(path, `${proposalId}\t${sigHash}\t${action}\t${now}\n`, { mode: 0o600 });
 }

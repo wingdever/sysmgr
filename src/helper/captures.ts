@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import {
+  chmodSync,
   chownSync,
   existsSync,
   mkdirSync,
@@ -9,7 +10,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { config } from "../core/config.ts";
 import {
   buildCaptureFilter,
@@ -57,6 +58,12 @@ function pidAlive(pid: number): boolean {
 function ensureCaptureDir(): void {
   mkdirSync(config.captureDir, { recursive: true, mode: 0o700 });
   if (process.getuid?.() === 0) {
+    // 父目录（如 /var/lib/sysmgr）需可穿越，属主用户才能读到 captures 目录
+    try {
+      chmodSync(dirname(config.captureDir), 0o755);
+    } catch {
+      // 忽略
+    }
     try {
       const owner = statSync(config.ownerHome);
       chownSync(config.captureDir, owner.uid, owner.gid);
