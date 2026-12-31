@@ -80,6 +80,17 @@ export const config = {
   tcpdump: process.env.SYSMGR_TCPDUMP ?? "/usr/bin/tcpdump",
   timeoutBin: process.env.SYSMGR_TIMEOUT ?? "/usr/bin/timeout",
 
+  /** 自托管 Web 页面鉴权：启用开关、令牌（环境变量或文件）、对外访问时的额外允许 Host。 */
+  authEnabled: process.env.SYSMGR_AUTH_ENABLED === "1",
+  authTokenEnv: process.env.SYSMGR_AUTH_TOKEN ?? "",
+  authTokenFile:
+    process.env.SYSMGR_AUTH_TOKEN_FILE ??
+    join(process.env.SYSMGR_OWNER_HOME ?? homedir(), ".local/share/sysmgr/web-token"),
+  publicHosts: (process.env.SYSMGR_PUBLIC_HOSTS ?? "")
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean),
+
   /** 文件系统变更监控：扫描间隔（秒）、单根最大深度与条目数、哈希上限、变更保留小时。 */
   filewatchScanSec: Number(process.env.SYSMGR_FILEWATCH_SCAN_SEC ?? 60),
   filewatchMaxDepth: Number(process.env.SYSMGR_FILEWATCH_MAX_DEPTH ?? 6),

@@ -61,4 +61,52 @@ async function boot() {
   }
 }
 
-boot();
+// 自托管 Web 鉴权：未登录时显示令牌登录页；登录后 reload。
+async function authGate() {
+  var gate = document.getElementById("login-gate");
+  if (!gate) { boot(); return; }
+  var input = document.getElementById("login-token");
+  var btn = document.getElementById("login-btn");
+  var err = document.getElementById("login-error");
+  var authenticated = true;
+  try {
+    var res = await fetch("/api/auth", { headers: { accept: "application/json" } });
+    var data = await res.json();
+    authenticated = !data.enabled || !!data.authenticated;
+  } catch (e) {
+    authenticated = true;
+  }
+  if (authenticated) {
+    gate.classList.add("hidden");
+    boot();
+    return;
+  }
+  gate.classList.remove("hidden");
+  input.focus();
+  async function login() {
+    err.textContent = "";
+    btn.disabled = true;
+    try {
+      var r = await fetch("/api/login", {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json" },
+        body: JSON.stringify({ token: input.value.trim() }),
+      });
+      if (!r.ok) {
+        err.textContent = "令牌不正确";
+        return;
+      }
+      window.location.reload();
+    } catch (e) {
+      err.textContent = "登录失败：" + (e.message || e);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+  btn.addEventListener("click", login);
+  input.addEventListener("keydown", function (event) {
+    if (event.key === "Enter") login();
+  });
+}
+
+authGate();

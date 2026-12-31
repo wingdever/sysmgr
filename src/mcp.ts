@@ -7,9 +7,23 @@
  * 运行：node src/mcp.ts   （SYSMGR_URL 默认 http://127.0.0.1:5180）
  */
 
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 
 const BASE = (process.env.SYSMGR_URL ?? "http://127.0.0.1:5180").replace(/\/$/, "");
+
+function authToken(): string {
+  if (process.env.SYSMGR_TOKEN) return process.env.SYSMGR_TOKEN.trim();
+  const file = process.env.SYSMGR_AUTH_TOKEN_FILE ?? join(homedir(), ".local/share/sysmgr/web-token");
+  try {
+    if (existsSync(file)) return readFileSync(file, "utf8").trim();
+  } catch {
+    // 忽略
+  }
+  return "";
+}
 
 export type HttpCall = (
   method: string,
@@ -19,10 +33,12 @@ export type HttpCall = (
 
 /** 默认实现：真实 HTTP 调用。 */
 export async function httpCall(method: string, path: string, body?: unknown) {
+  const token = authToken();
   const res = await fetch(`${BASE}${path}`, {
     method,
     headers: {
       accept: "application/json",
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
       ...(body === undefined ? {} : { "content-type": "application/json" }),
     },
     body: body === undefined ? undefined : JSON.stringify(body),

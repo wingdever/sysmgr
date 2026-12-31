@@ -12,7 +12,24 @@
  *   node src/cli.ts proposals decide 3 --approval-file approval.json
  */
 
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
 const BASE = (process.env.SYSMGR_URL ?? "http://127.0.0.1:5180").replace(/\/$/, "");
+
+/** 读 Web 访问令牌（环境变量 SYSMGR_TOKEN 或 `~/.local/share/sysmgr/web-token`）；没有则不带认证头。 */
+function authToken(): string {
+  if (process.env.SYSMGR_TOKEN) return process.env.SYSMGR_TOKEN.trim();
+  const file =
+    process.env.SYSMGR_AUTH_TOKEN_FILE ?? join(homedir(), ".local/share/sysmgr/web-token");
+  try {
+    if (existsSync(file)) return readFileSync(file, "utf8").trim();
+  } catch {
+    // 忽略
+  }
+  return "";
+}
 
 interface ParsedArgs {
   positional: string[];
@@ -51,10 +68,12 @@ function parseArgv(argv: string[]): ParsedArgs {
 }
 
 async function request(method: string, path: string, body?: unknown): Promise<unknown> {
+  const token = authToken();
   const res = await fetch(`${BASE}${path}`, {
     method,
     headers: {
       accept: "application/json",
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
       ...(body === undefined ? {} : { "content-type": "application/json" }),
     },
     body: body === undefined ? undefined : JSON.stringify(body),

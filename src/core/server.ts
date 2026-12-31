@@ -1,5 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { hostname } from "node:os";
+import { authEnabled, authenticateRequest, isPublicApiPath } from "./auth.ts";
 import { config } from "./config.ts";
 import type { AppContext } from "./context.ts";
 import { coreRoutes } from "./routes.ts";
@@ -31,6 +32,7 @@ export function startServer(ctx: AppContext): void {
     "[::1]",
     `${hostname()}:${config.port}`,
     hostname(),
+    ...config.publicHosts,
   ]);
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -50,6 +52,33 @@ export function startServer(ctx: AppContext): void {
       } catch (error) {
         sendJson(res, 400, { error: error instanceof Error ? error.message : "请求体解析失败" });
         return;
+      }
+    }
+
+    // 自托管 Web 鉴权：启用后除公开 API 外都需要 Bearer 令牌或会话 cookie。
+    if (authEnabled() && url.pathname.startsWith("/api/") && !isPublicApiPath(url.pathname)) {
+      const via = authenticateRequest({
+        authorization: req.headers.authorization,
+        cookie: req.headers.cookie,
+      });
+      if (via === null) {
+        sendJson(res, 401, { error: "unauthorized" });
+        return;
+      }
+      // cookie 认证的写请求校验同源（SameSite=Strict 之外再加一层）
+      if (via === "cookie" && method !== "GET" && method !== "HEAD") {
+        const origin = req.headers.origin;
+        if (origin) {
+          try {
+            if (new URL(origin).host !== host) {
+              sendJson(res, 403, { error: "origin not allowed" });
+              return;
+            }
+          } catch {
+            sendJson(res, 403, { error: "origin not allowed" });
+            return;
+          }
+        }
       }
     }
 

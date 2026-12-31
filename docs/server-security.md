@@ -120,7 +120,17 @@ sysmgr 在服务器上以同一 core 与模块体系运行，为服务器上的 
 - **agent-host 与手机**：经同设备渠道拉取提议、追加意见、转交签名决定。
 - **接口**：HTTP API（`/api/network/*`、`/api/security/*`、`/api/proposals/*`，含执行者用的 `POST /api/proposals/:id/run`、`/finish`、`/progress`、`/interrupt`、`/resume`、`/revoke`）加薄 CLI `sysmgr-ctl`（`facts security|network`、`candidates`、`auto`、`allow list|add|delete`、`proposals actions|list|get|submit|comment|decide|run|finish|progress|interrupt|resume|revoke`）；另有零依赖 stdio MCP 薄壳 `src/mcp.ts`（工具 `sysmgr_facts`、`sysmgr_candidates`、`sysmgr_actions`、`sysmgr_proposals_list|get|submit|comment|decide`、`sysmgr_auto`），只做协议适配与转发，所有能力仍走同一 HTTP 路由。
 
-## 7. 待定
+## 7. 自托管 Web 页面
+
+- sysmgr 自带 Web 控制台（`web/`，静态页面 + `/api/*`），默认只在回环 `127.0.0.1:5180` 无鉴权使用。
+- **可选令牌鉴权**：设置 `SYSMGR_AUTH_ENABLED=1`（或提供 `SYSMGR_AUTH_TOKEN` / 令牌文件）后，除 `/api/health`、`/api/auth`、`/api/login`、`/api/logout` 与静态资源外的所有 `/api/*` 都要求认证：
+  - 浏览器：`POST /api/login {token}` 换 HttpOnly、SameSite=Strict 的 HMAC 会话 cookie（7 天，HTTPS 下带 Secure）；`POST /api/logout` 退出；未登录时 Web 页面显示令牌登录门。
+  - CLI / 服务调用：`Authorization: Bearer <token>`；`sysmgr-ctl`、MCP 薄壳和 `codebuddy-service` 的 `/api/sysmgr/*` 代理会自动读取同一令牌文件。
+  - 令牌来源：`SYSMGR_AUTH_TOKEN` 环境变量，或令牌文件（默认 `~/.local/share/sysmgr/web-token`，启用且不存在时由 sysmgr 自动生成 0600）。
+  - cookie 认证的写请求额外校验 `Origin` 与 `Host` 同源；Host 白名单可用 `SYSMGR_PUBLIC_HOSTS=ip:port,ip` 追加对外访问的主机名。
+- **对外部署**：用 `deploy/nginx-sysmgr.conf`（nginx TLS 8445 → `127.0.0.1:5180`，透传 `Host` 与 `X-Forwarded-Proto`）；sysmgr 用户服务加环境变量 `SYSMGR_AUTH_ENABLED=1`、`SYSMGR_PUBLIC_HOSTS=<公网IP>:8445,<公网IP>`。本机回环默认不启用鉴权。
+
+## 8. 待定
 
 - `mobile-agent` 侧用设备密钥对批准载荷签名的实现与真机联调（规范已在 agent-specs v2 成文）。
 - 其余高风险动作（sshd、防火墙策略、软件更新、nginx/TLS、设备授权）的执行器。

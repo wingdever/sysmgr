@@ -1,3 +1,11 @@
+import {
+  authEnabled,
+  checkLoginToken,
+  clearSessionCookieHeader,
+  sessionCookieHeader,
+  authenticateRequest,
+  authToken,
+} from "./auth.ts";
 import { config } from "./config.ts";
 import { listTables, userVersion } from "./db.ts";
 import type { AppContext } from "./context.ts";
@@ -15,6 +23,42 @@ export function coreRoutes(ctx: AppContext): Route[] {
       method: "GET",
       path: "/api/health",
       handler: () => ({ body: { ok: true, service: config.app } }),
+    },
+    {
+      method: "GET",
+      path: "/api/auth",
+      handler: (ctx) => {
+        const enabled = authEnabled();
+        const authenticated =
+          !enabled ||
+          authenticateRequest({
+            authorization: ctx.req.headers.authorization,
+            cookie: ctx.req.headers.cookie,
+          }) !== null;
+        return { body: { enabled, authenticated } };
+      },
+    },
+    {
+      method: "POST",
+      path: "/api/login",
+      handler: (ctx) => {
+        const raw = ctx.body;
+        const token = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>).token : "";
+        if (typeof token !== "string" || !checkLoginToken(token)) {
+          return { status: 401, body: { error: "invalid token" } };
+        }
+        const secure = String(ctx.req.headers["x-forwarded-proto"] ?? "").includes("https");
+        ctx.res.setHeader("Set-Cookie", sessionCookieHeader(authToken() as string, secure));
+        return { body: { ok: true } };
+      },
+    },
+    {
+      method: "POST",
+      path: "/api/logout",
+      handler: (ctx) => {
+        ctx.res.setHeader("Set-Cookie", clearSessionCookieHeader());
+        return { body: { ok: true } };
+      },
     },
     {
       method: "GET",
