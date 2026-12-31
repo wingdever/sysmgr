@@ -47,6 +47,8 @@ export interface Proposal {
   executor: "helper" | "codebuddy";
   /** 移交给外部执行者后的引用（如 assignmentId）。 */
   executorRef: string | null;
+  /** 计划移交执行者的时间（批准后经过缓冲期）；缓冲期内可撤销。 */
+  dispatchAt: number | null;
   supersedes: number | null;
   createdAt: number;
   expiresAt: number;

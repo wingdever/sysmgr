@@ -65,6 +65,8 @@ export const config = {
   /** 移交目标实例（默认 codebuddy-manager：workspace_id 4 / instance 1）。 */
   executorWorkspaceId: Number(process.env.SYSMGR_EXECUTOR_WORKSPACE_ID ?? 4),
   executorInstance: Number(process.env.SYSMGR_EXECUTOR_INSTANCE ?? 1),
+  /** 批准后到移交执行者之间的缓冲期（秒），期间可撤销批准；0 表示立即移交。 */
+  approvalGraceSec: Number(process.env.SYSMGR_APPROVAL_GRACE_SEC ?? 60),
 
   /**
    * 特权助手（root）监听的 unix socket 路径。

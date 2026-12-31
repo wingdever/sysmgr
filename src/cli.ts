@@ -102,6 +102,7 @@ const USAGE = `sysmgr-ctl — sysmgr HTTP API 薄 CLI（SYSMGR_URL=${BASE}）
         [--source '<text>'] [--supersedes <id>] [--expires-in <sec>]
   sysmgr-ctl proposals comment <id> --body '<text>' [--author <name>]
   sysmgr-ctl proposals decide <id> --approval '<json>' | --approval-file <path>
+  sysmgr-ctl proposals revoke <id> --approval '<json>' | --approval-file <path>  缓冲期内撤销批准
   sysmgr-ctl proposals run <id>                  执行已批准提议的动作（agent 执行者使用）
   sysmgr-ctl proposals finish <id> --ok|--fail [--summary '<text>']  回写执行者结果
 `;
@@ -229,6 +230,22 @@ async function main(): Promise<void> {
         author: flags.author ?? process.env.USER ?? "anonymous",
         body,
       });
+      process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+      return;
+    }
+    if (sub === "revoke") {
+      const id = rest[1];
+      if (!id) throw new Error("缺少提议 id");
+      let approval: unknown;
+      if (flags["approval-file"]) {
+        const { readFileSync } = await import("node:fs");
+        approval = JSON.parse(readFileSync(flags["approval-file"], "utf8"));
+      } else if (flags.approval) {
+        approval = parseJsonFlag(flags, "approval", null);
+      } else {
+        throw new Error("缺少 --approval 或 --approval-file");
+      }
+      const data = await request("POST", `/api/proposals/${encodeURIComponent(id)}/revoke`, { approval });
       process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
       return;
     }

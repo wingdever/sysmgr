@@ -2,6 +2,7 @@ import { registry } from "./app.ts";
 import { config } from "./core/config.ts";
 import { migrate, openDatabase } from "./core/db.ts";
 import { startServer } from "./core/server.ts";
+import { dispatchDueProposals } from "./modules/proposals/model.ts";
 
 // 打开数据库并应用迁移（幂等）。
 const db = openDatabase(config.dbPath);
@@ -11,3 +12,18 @@ if (migration.applied.length > 0) {
 }
 
 startServer({ registry, db });
+
+// 提议移交调度：把过了缓冲期的已批准提议派工给执行者（进程重启后也能续上）。
+const DISPATCH_INTERVAL_MS = 3_000;
+let dispatching = false;
+const tick = () => {
+  if (dispatching) return;
+  dispatching = true;
+  dispatchDueProposals(db)
+    .catch((error) => console.error(`提议移交调度失败：${error instanceof Error ? error.message : String(error)}`))
+    .finally(() => {
+      dispatching = false;
+    });
+};
+tick();
+setInterval(tick, DISPATCH_INTERVAL_MS);

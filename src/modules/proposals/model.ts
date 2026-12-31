@@ -145,6 +145,8 @@ export interface DecideOptions {
   }) => Promise<ProposalResult>;
   /** 测试可注入；默认把提议移交给 CodeBuddy（codebuddy-service 的 assignments）。 */
   dispatch?: (proposal: Proposal) => Promise<DispatchOutcome>;
+  /** 缓冲期（秒）；默认 config.approvalGraceSec，0 表示批准后立即移交。 */
+  graceSec?: number;
 }
 
 export type DecideOutcome =
@@ -237,6 +239,9 @@ export async function decideProposal(
   }
 
   const choice = verified.approval.choice;
+  const graceSec = Math.max(0, opts.graceSec ?? config.approvalGraceSec);
+  const deferred = choice === "approve" && proposal.executor === "codebuddy" && graceSec > 0;
+  const dispatchAt = choice === "approve" && proposal.executor === "codebuddy" ? now + graceSec * 1000 : null;
   store.setDecision(db, id, {
     status: choice === "approve" ? "approved" : "rejected",
     choice,
@@ -245,23 +250,28 @@ export async function decideProposal(
     approvalJson: JSON.stringify(approvalInput),
     now,
     closedAt: choice === "reject" ? now : null,
+    dispatchAt,
   });
 
   if (choice === "approve") {
     if (proposal.executor === "codebuddy") {
-      // 复杂操作：批准后不是直接执行，而是把提议移交给 CodeBuddy agent
-      const dispatch = opts.dispatch ?? dispatchToCodebuddy;
-      const outcome = await dispatch({
-        ...proposal,
-        status: "approved",
-        decisionChoice: choice,
-        decisionDevice: verified.device,
-        decidedAt: now,
-      });
-      if (!outcome.ok) {
-        store.setExecutionResult(db, id, { ok: false, error: outcome.error }, Date.now());
-      } else {
-        store.setExecutorRef(db, id, outcome.assignmentId);
+      // 复杂操作：批准后把提议移交给 CodeBuddy agent；
+      // 有缓冲期时先等 dispatchAt（缓冲期内可撤销），由 dispatchDueProposals 派工。
+      if (!deferred) {
+        const dispatch = opts.dispatch ?? dispatchToCodebuddy;
+        const outcome = await dispatch({
+          ...proposal,
+          status: "approved",
+          decisionChoice: choice,
+          decisionDevice: verified.device,
+          decidedAt: now,
+          dispatchAt,
+        });
+        if (!outcome.ok) {
+          store.setExecutionResult(db, id, { ok: false, error: outcome.error }, Date.now());
+        } else {
+          store.setExecutorRef(db, id, outcome.assignmentId);
+        }
       }
     } else {
       // 简单原子动作：由 sysmgr 特权助手执行
@@ -274,6 +284,95 @@ export async function decideProposal(
       store.setExecutionResult(db, id, result, Date.now());
     }
   }
+  return { ok: true, proposal: proposalDetail(db, id, now) as ProposalDetail };
+}
+
+const dispatchInFlight = new Set<number>();
+
+/**
+ * 派发已到移交时间（缓冲期结束）的已批准提议；由进程内定时器周期调用。
+ * 返回本轮处理条数。
+ */
+export async function dispatchDueProposals(
+  db: DatabaseSync,
+  now = Date.now(),
+  opts: { dispatch?: (proposal: Proposal) => Promise<DispatchOutcome> } = {},
+): Promise<number> {
+  const due = store.listDueDispatches(db, now);
+  let handled = 0;
+  for (const proposal of due) {
+    if (dispatchInFlight.has(proposal.id)) continue;
+    dispatchInFlight.add(proposal.id);
+    try {
+      // 二次确认：读最新状态，避免已被撤销/已派工
+      const current = store.getProposal(db, proposal.id);
+      if (!current || current.status !== "approved" || current.executorRef !== null) continue;
+      const dispatch = opts.dispatch ?? dispatchToCodebuddy;
+      const outcome = await dispatch(current);
+      if (!outcome.ok) {
+        store.setExecutionResult(db, proposal.id, { ok: false, error: outcome.error }, Date.now());
+      } else {
+        store.setExecutorRef(db, proposal.id, outcome.assignmentId);
+      }
+      handled += 1;
+    } finally {
+      dispatchInFlight.delete(proposal.id);
+    }
+  }
+  return handled;
+}
+
+/** 缓冲期内撤销批准：需要设备签名（签名为 reject，绑定同一提议），仅对尚未移交的 agent 执行者提议有效。 */
+export async function revokeProposal(
+  db: DatabaseSync,
+  id: number,
+  approvalInput: unknown,
+  opts: { now?: number; authorizedKeysText?: string } = {},
+): Promise<DecideOutcome> {
+  const now = opts.now ?? Date.now();
+  const proposal = store.getProposal(db, id);
+  if (!proposal) return { ok: false, status: 404, error: "提议不存在" };
+  if (
+    proposal.status !== "approved" ||
+    proposal.executor !== "codebuddy" ||
+    proposal.executorRef !== null
+  ) {
+    return {
+      ok: false,
+      status: 409,
+      error: "当前不在可撤销的缓冲期内（已移交执行者或已结束）",
+      code: "proposal_not_revocable",
+    };
+  }
+  let authorizedKeysText = opts.authorizedKeysText;
+  if (authorizedKeysText === undefined) {
+    try {
+      authorizedKeysText = readFileSync(config.authorizedKeys, "utf8");
+    } catch {
+      return { ok: false, status: 500, error: `无法读取设备授权公钥表：${config.authorizedKeys}` };
+    }
+  }
+  const verified = verifyApproval({
+    approval: approvalInput,
+    action: proposal.action,
+    args: proposal.args,
+    authorizedKeysText,
+    now,
+  });
+  if (!verified.ok) return { ok: false, status: 400, error: verified.message, code: verified.code };
+  if (verified.approval.proposalId !== proposal.id) {
+    return { ok: false, status: 400, error: "批准的提议 id 与目标提议不一致", code: "approval_mismatch" };
+  }
+  if (verified.approval.choice !== "reject") {
+    return { ok: false, status: 400, error: "撤销批准需要签名为 reject", code: "approval_invalid" };
+  }
+  store.revokeApproval(db, id, {
+    device: verified.device,
+    signature: verified.approval.signature,
+    approvalJson: JSON.stringify(approvalInput),
+    now,
+    summary: "批准已在缓冲期内撤销",
+  });
   return { ok: true, proposal: proposalDetail(db, id, now) as ProposalDetail };
 }
 

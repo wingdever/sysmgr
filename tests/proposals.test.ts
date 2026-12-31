@@ -305,6 +305,7 @@ test("执行者模型：复杂动作（apt.upgrade）批准后移交 CodeBuddy�
     signApproval({ id: created.proposal.id, action: created.proposal.action, args: created.proposal.args }, "approve", now + 600_000),
     {
       now: now + 1000,
+      graceSec: 0,
       authorizedKeysText,
       dispatch: async (proposal) => {
         dispatched = { id: proposal.id, action: proposal.action };
@@ -355,7 +356,7 @@ test("执行者模型：派工失败与 finish 回写", async () => {
     db,
     p1.proposal.id,
     signApproval({ id: p1.proposal.id, action: p1.proposal.action, args: p1.proposal.args }, "approve", now + 600_000),
-    { now: now + 1000, authorizedKeysText, dispatch: async () => ({ ok: false, error: "worker offline" }) },
+    { now: now + 1000, graceSec: 0, authorizedKeysText, dispatch: async () => ({ ok: false, error: "worker offline" }) },
   );
   assert.equal(failedDispatch.ok, true);
   if (failedDispatch.ok) {
@@ -375,7 +376,7 @@ test("执行者模型：派工失败与 finish 回写", async () => {
     db,
     p2.proposal.id,
     signApproval({ id: p2.proposal.id, action: p2.proposal.action, args: p2.proposal.args }, "approve", now + 600_000),
-    { now: now + 1000, authorizedKeysText, dispatch: async () => ({ ok: true, assignmentId: "assign-7" }) },
+    { now: now + 1000, graceSec: 0, authorizedKeysText, dispatch: async () => ({ ok: true, assignmentId: "assign-7" }) },
   );
   const finished = model.finishProposal(db, p2.proposal.id, { ok: false, summary: "磁盘空间不足，未执行" }, now + 5000);
   assert.equal(finished.ok, true);
@@ -383,6 +384,105 @@ test("执行者模型：派工失败与 finish 回写", async () => {
     assert.equal(finished.proposal.status, "failed");
     assert.equal(finished.proposal.result?.summary, "磁盘空间不足，未执行");
   }
+});
+
+test("缓冲期：批准后延迟派工，期间可撤销；到期后 dispatchDueProposals 派工", async () => {
+  const db = freshDb();
+  const now = 1_700_000_000_000;
+  const mk = (label: string) =>
+    model.submitProposal(
+      db,
+      { action: "apt.upgrade", args: {}, facts: [{ kind: "security.updates" }], analysis: label },
+      now,
+    );
+
+  // A：缓冲期内撤销
+  const a = mk("a");
+  assert.equal(a.ok, true);
+  if (!a.ok) return;
+  const dispatched = { ids: [] as number[] };
+  const decideA = await model.decideProposal(
+    db,
+    a.proposal.id,
+    signApproval({ id: a.proposal.id, action: a.proposal.action, args: a.proposal.args }, "approve", now + 600_000),
+    {
+      now: now + 1000,
+      graceSec: 60,
+      authorizedKeysText,
+      dispatch: async (p) => {
+        dispatched.ids.push(p.id);
+        return { ok: true, assignmentId: "should-not-happen" };
+      },
+    },
+  );
+  assert.equal(decideA.ok, true);
+  if (!decideA.ok) return;
+  assert.equal(decideA.proposal.status, "approved");
+  assert.equal(decideA.proposal.executorRef, null);
+  assert.equal(decideA.proposal.dispatchAt, now + 1000 + 60_000);
+  assert.deepEqual(dispatched.ids, []);
+
+  // 未到期：不派工
+  await model.dispatchDueProposals(db, now + 30_000, {
+    dispatch: async (p) => {
+      dispatched.ids.push(p.id);
+      return { ok: true, assignmentId: "late" };
+    },
+  });
+  assert.deepEqual(dispatched.ids, []);
+
+  // 用 reject 签名的设备批准撤销
+  const revokeSig = signApproval(
+    { id: a.proposal.id, action: a.proposal.action, args: a.proposal.args },
+    "reject",
+    now + 600_000,
+  );
+  const revoked = await model.revokeProposal(db, a.proposal.id, revokeSig, {
+    now: now + 5000,
+    authorizedKeysText,
+  });
+  assert.equal(revoked.ok, true);
+  if (revoked.ok) {
+    assert.equal(revoked.proposal.status, "rejected");
+    assert.equal(revoked.proposal.result?.summary, "批准已在缓冲期内撤销");
+  }
+  // 撤销后到期也不派工
+  await model.dispatchDueProposals(db, now + 120_000, {
+    dispatch: async (p) => {
+      dispatched.ids.push(p.id);
+      return { ok: true, assignmentId: "should-not-happen" };
+    },
+  });
+  assert.deepEqual(dispatched.ids, []);
+
+  // B：不撤销，到期后派工
+  const b = mk("b");
+  assert.equal(b.ok, true);
+  if (!b.ok) return;
+  await model.decideProposal(
+    db,
+    b.proposal.id,
+    signApproval({ id: b.proposal.id, action: b.proposal.action, args: b.proposal.args }, "approve", now + 600_000),
+    { now: now + 1000, graceSec: 60, authorizedKeysText, dispatch: async () => ({ ok: true, assignmentId: "nope" }) },
+  );
+  const handled = await model.dispatchDueProposals(db, now + 62_000, {
+    dispatch: async (p) => {
+      dispatched.ids.push(p.id);
+      return { ok: true, assignmentId: "assign-b" };
+    },
+  });
+  assert.equal(handled, 1);
+  assert.deepEqual(dispatched.ids, [b.proposal.id]);
+  const after = model.proposalDetail(db, b.proposal.id, now + 62_000);
+  assert.equal(after?.executorRef, "assign-b");
+
+  // 已派工后不可撤销
+  const lateRevoke = await model.revokeProposal(db, b.proposal.id, revokeSig, {
+    now: now + 63_000,
+    authorizedKeysText,
+  });
+  assert.equal(lateRevoke.ok, false);
+  if (!lateRevoke.ok) assert.equal(lateRevoke.code, "proposal_not_revocable");
 });
 
 test("助手内验签：高风险动作需要有效批准签名、单次使用、参数绑定", () => {

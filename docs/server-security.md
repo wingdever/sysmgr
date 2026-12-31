@@ -93,6 +93,7 @@ sysmgr 在服务器上以同一 core 与模块体系运行，为服务器上的 
 - **验签在执行点**：助手校验动作分级与参数白名单；`approval` 级动作在 `SYSMGR_APPROVAL_ENFORCE=1` 时要求请求携带批准载荷，助手独立验签、核对动作与参数哈希、检查过期，并以提议 id 记录单次使用（`SYSMGR_APPROVAL_LEDGER`，防重放）。sysmgr 路由、codebuddy 或任何同用户进程即便直连助手 socket，也拿不到有效签名，闸门不被绕过。
 - **决定可经任意渠道搬运**：签名绑定所批内容，`agent-host`、`codebuddy` 转交或手工粘贴均可；通道只负责运输，不负责认证。
 - **读与评论**：同设备渠道（本机回环、`agent-host` 代理手机）均可读取提议与追加意见，不要求签名。
+- **缓冲期与撤销**：`codebuddy` 执行的提议在批准后先进入缓冲期（`SYSMGR_APPROVAL_GRACE_SEC`，默认 60 秒；`dispatchAt` 记录到点时间），期间尚未移交（`executorRef` 为空），用户可用设备签名再签一个 `reject` 调 `POST /api/proposals/:id/revoke`（CLI `proposals revoke`）撤销批准，提议变 `rejected` 且不再派工；缓冲期结束由进程内调度（每 3 秒扫描 `dispatchAt` 到期项）派工，进程重启后也会续上。`helper` 执行的动作批准后立即执行，无缓冲期。
 - **执行**：提议模块校验签名后按 `executor` 移交：
   - `helper`：sysmgr 调用助手，助手再次验签后执行，结果写回提议（`executed` / `failed`）。
   - `codebuddy`：sysmgr 保存批准对象，经 `codebuddy-service` 派发一个 Assignment（提示词包含提议 id、动作、参数、依据、回滚与执行边界：只执行本条已批准动作，收尾只能用 `auto` 级动作，判断不该执行时用 `finish --fail` 结束）；派工成功后提议保持 `approved` 并记录 `executorRef`（assignmentId），派工失败记 `failed`。执行者调用 `proposals run <id>`（sysmgr 用保存的批准对象调助手执行动作）把结果写回 `executed` / `failed`；也可调用 `proposals finish <id> --ok|--fail --summary` 直接回写结论。

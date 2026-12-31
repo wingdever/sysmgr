@@ -19,6 +19,8 @@ interface ProposalRow {
   status: string;
   executor: string;
   executor_ref: string | null;
+  dispatch_at: number | null;
+  revoked_at: number | null;
   decision_approval: string | null;
   supersedes: number | null;
   created_at: number;
@@ -62,6 +64,7 @@ function toProposal(row: ProposalRow): Proposal {
     status: row.status as ProposalStatus,
     executor: row.executor === "codebuddy" ? "codebuddy" : "helper",
     executorRef: row.executor_ref,
+    dispatchAt: row.dispatch_at,
     supersedes: row.supersedes,
     createdAt: row.created_at,
     expiresAt: row.expires_at,
@@ -193,12 +196,13 @@ export function setDecision(
     approvalJson: string;
     now: number;
     closedAt: number | null;
+    dispatchAt?: number | null;
   },
 ): void {
   db.prepare(
     `UPDATE proposal
         SET status = ?, decision_choice = ?, decision_device = ?, decision_signature = ?,
-            decision_approval = ?, decided_at = ?, closed_at = ?
+            decision_approval = ?, decided_at = ?, closed_at = ?, dispatch_at = ?
       WHERE id = ?`,
   ).run(
     decision.status,
@@ -208,6 +212,44 @@ export function setDecision(
     decision.approvalJson,
     decision.now,
     decision.closedAt,
+    decision.dispatchAt ?? null,
+    id,
+  );
+}
+
+/** 已批准、已到移交时间且尚未移交的提议（按移交时间升序）。 */
+export function listDueDispatches(db: DatabaseSync, now: number): Proposal[] {
+  const rows = db
+    .prepare(
+      `SELECT * FROM proposal
+        WHERE status = 'approved' AND executor = 'codebuddy' AND executor_ref IS NULL
+          AND decision_choice = 'approve' AND dispatch_at IS NOT NULL AND dispatch_at <= ?
+        ORDER BY dispatch_at ASC`,
+    )
+    .all(now) as unknown as ProposalRow[];
+  return rows.map(toProposal);
+}
+
+/** 缓冲期内撤销批准：标 rejected、清空待移交时间、写回撤销结果。 */
+export function revokeApproval(
+  db: DatabaseSync,
+  id: number,
+  info: { device: string; signature: string; approvalJson: string; now: number; summary: string },
+): void {
+  db.prepare(
+    `UPDATE proposal
+        SET status = 'rejected', decision_choice = 'reject', decision_device = ?, decision_signature = ?,
+            decision_approval = ?, decided_at = ?, closed_at = ?, revoked_at = ?, dispatch_at = NULL,
+            result = ?
+      WHERE id = ?`,
+  ).run(
+    info.device,
+    info.signature,
+    info.approvalJson,
+    info.now,
+    info.now,
+    info.now,
+    JSON.stringify({ ok: false, summary: info.summary }),
     id,
   );
 }

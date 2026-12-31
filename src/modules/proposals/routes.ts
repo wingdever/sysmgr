@@ -179,6 +179,28 @@ export const proposalRoutes: readonly Route[] = [
     },
   },
   {
+    // 缓冲期内撤销批准（设备签名 reject，绑定同一提议）
+    method: "POST",
+    path: "/api/proposals/:id/revoke",
+    handler: async (ctx) => {
+      const id = parseId(ctx.params.id);
+      if (id === null) return badRequest("id 必须是正整数");
+      const body = ctx.body;
+      const approval =
+        typeof body === "object" && body !== null && !Array.isArray(body) && "approval" in (body as Record<string, unknown>)
+          ? (body as Record<string, unknown>).approval
+          : body;
+      const outcome = await model.revokeProposal(ctx.db, id, approval);
+      if (!outcome.ok) {
+        return {
+          status: outcome.status,
+          body: { error: outcome.error, ...(outcome.code ? { code: outcome.code } : {}) },
+        };
+      }
+      return { body: outcome.proposal };
+    },
+  },
+  {
     method: "POST",
     path: "/api/proposals/:id/decide",
     handler: async (ctx) => {
