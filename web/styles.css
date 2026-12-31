@@ -387,3 +387,6 @@ h2 {
   background: var(--panel); color: var(--text); font: inherit;
 }
 #login-btn { min-height: 42px; border-radius: 10px; }
+#login-btn:disabled { opacity: .6; cursor: default; }
+#login-error { color: var(--danger); font-size: 13px; min-height: 18px; margin: 0; }
+#login-token:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(59, 111, 242, .12); }

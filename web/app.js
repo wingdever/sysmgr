@@ -85,22 +85,38 @@ async function authGate() {
   input.focus();
   async function login() {
     err.textContent = "";
+    var token = input.value.trim();
+    if (!token) {
+      err.textContent = "请输入访问令牌";
+      input.focus();
+      return;
+    }
     btn.disabled = true;
+    btn.textContent = "登录中…";
     try {
       var r = await fetch("/api/login", {
         method: "POST",
         headers: { "content-type": "application/json", accept: "application/json" },
-        body: JSON.stringify({ token: input.value.trim() }),
+        body: JSON.stringify({ token: token }),
       });
       if (!r.ok) {
-        err.textContent = "令牌不正确";
+        err.textContent = r.status === 401 ? "令牌不正确，请核对后重试" : "登录失败（HTTP " + r.status + "）";
         return;
       }
+      var check = await fetch("/api/auth", { headers: { accept: "application/json" } })
+        .then(function (res) { return res.json(); })
+        .catch(function () { return {}; });
+      if (!check.authenticated) {
+        err.textContent = "登录成功但浏览器未保存会话，请检查浏览器是否允许 Cookie";
+        return;
+      }
+      btn.textContent = "登录成功，正在进入…";
       window.location.reload();
     } catch (e) {
-      err.textContent = "登录失败：" + (e.message || e);
+      err.textContent = "无法连接服务器：" + (e.message || e);
     } finally {
       btn.disabled = false;
+      if (btn.textContent === "登录中…") btn.textContent = "登录";
     }
   }
   btn.addEventListener("click", login);
