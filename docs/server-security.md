@@ -23,7 +23,7 @@ sysmgr 在服务器上以同一 core 与模块体系运行，为服务器上的 
 - 实时流量（`/api/network/traffic`）：各接口 `rx_bytes` / `tx_bytes` 累计与速率（两次采样差分，`/sys/class/net` 读取免 root）；按连接展示 TCP 收发字节（经助手 `network.ssTraffic` 的 root `ss -tuanpiH` 取得，未装助手时仅本用户套接字）。
 - 流量历史（`/api/network/traffic/history`，CLI `traffic-history`）：进程每 `SYSMGR_TRAFFIC_SAMPLE_SEC`（默认 15 秒）把各接口累计与速率写入 `traffic_sample`，按 `SYSMGR_TRAFFIC_RETENTION_HOURS`（默认 168 小时）滚动清理；按接口与时间窗口分桶聚合，返回统计量与疑似尖峰（超过 mean + 2σ 且 > 4×均值且 > 1 kbps）。
 - 按规则抓包（`/api/network/captures*`，CLI `capture` / `captures`）：**抓包策略**（`captureDir/policy.json`，缺省为内置默认：接口 `eth0`、端口 `22,53,80,443,8443,8444`、不限主机、最长 120 秒、最多 50000 包、完整包）是硬护栏。
-  - `network.startCapture`（**`auto`**）：在策略范围内按结构化规则（`iface`、`proto` tcp/udp/icmp/any、可选 `host`、`port`、`durationSec`、`maxPackets`）抓包，助手校验策略后在后台启动带 `timeout` 的 `tcpdump`，写入 `~/.local/share/sysmgr/captures/<id>.pcap` 与 `<id>.json`；超出策略会被拒并提示走改策略。策略非空端口/主机列表时，请求必须指定并命中其一。
+  - `network.startCapture`（**`auto`**）：在策略范围内按结构化规则（`iface`、`proto` tcp/udp/icmp/any、可选 `host`、`port`、`durationSec`、`maxPackets`）抓包，助手校验策略后在后台启动带 `timeout` 的 `tcpdump`，写入 `/var/lib/sysmgr/captures/<id>.pcap` 与 `<id>.json`；超出策略会被拒并提示走改策略。策略非空端口/主机列表时，请求必须指定并命中其一。
   - `network.stopCapture`（`auto`）：停止抓包。
   - `network.setCapturePolicy`（**`approval`**，需设备签名批准）：修改可抓的接口/端口/主机/时长/包数/截断长度（CLI `capture-policy propose`；当前策略见 `GET /api/network/capture-policy`、CLI `capture-policy show`）——扩大抓包范围属于高权限操作。
   - 支持列出、下载 pcap、删除（运行中拒绝删除）。抓包文件是唯一真源，不入库。
