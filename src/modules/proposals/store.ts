@@ -17,6 +17,9 @@ interface ProposalRow {
   rollback: string;
   source: string;
   status: string;
+  executor: string;
+  executor_ref: string | null;
+  decision_approval: string | null;
   supersedes: number | null;
   created_at: number;
   expires_at: number;
@@ -57,6 +60,8 @@ function toProposal(row: ProposalRow): Proposal {
     rollback: row.rollback,
     source: row.source,
     status: row.status as ProposalStatus,
+    executor: row.executor === "codebuddy" ? "codebuddy" : "helper",
+    executorRef: row.executor_ref,
     supersedes: row.supersedes,
     createdAt: row.created_at,
     expiresAt: row.expires_at,
@@ -87,6 +92,7 @@ export interface InsertProposal {
   analysis: string;
   rollback: string;
   source: string;
+  executor: "helper" | "codebuddy";
   supersedes: number | null;
   createdAt: number;
   expiresAt: number;
@@ -96,8 +102,8 @@ export function insertProposal(db: DatabaseSync, input: InsertProposal): number 
   const result = db
     .prepare(
       `INSERT INTO proposal
-         (action, args, args_hash, facts, analysis, rollback, source, status, supersedes, created_at, expires_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`,
+         (action, args, args_hash, facts, analysis, rollback, source, executor, status, supersedes, created_at, expires_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`,
     )
     .run(
       input.action,
@@ -107,6 +113,7 @@ export function insertProposal(db: DatabaseSync, input: InsertProposal): number 
       input.analysis,
       input.rollback,
       input.source,
+      input.executor,
       input.supersedes,
       input.createdAt,
       input.expiresAt,
@@ -182,6 +189,8 @@ export function setDecision(
     choice: DecisionChoice;
     device: string;
     signature: string;
+    /** 设备签名的完整批准对象（原样保存，供移交的执行者调用助手时使用）。 */
+    approvalJson: string;
     now: number;
     closedAt: number | null;
   },
@@ -189,17 +198,30 @@ export function setDecision(
   db.prepare(
     `UPDATE proposal
         SET status = ?, decision_choice = ?, decision_device = ?, decision_signature = ?,
-            decided_at = ?, closed_at = ?
+            decision_approval = ?, decided_at = ?, closed_at = ?
       WHERE id = ?`,
   ).run(
     decision.status,
     decision.choice,
     decision.device,
     decision.signature,
+    decision.approvalJson,
     decision.now,
     decision.closedAt,
     id,
   );
+}
+
+/** 读取批准时保存的原始批准对象（JSON 字符串）；没有则返回 null。 */
+export function getDecisionApproval(db: DatabaseSync, id: number): string | null {
+  const row = db.prepare("SELECT decision_approval FROM proposal WHERE id = ?").get(id) as
+    | { decision_approval: string | null }
+    | undefined;
+  return row?.decision_approval ?? null;
+}
+
+export function setExecutorRef(db: DatabaseSync, id: number, ref: string): void {
+  db.prepare("UPDATE proposal SET executor_ref = ? WHERE id = ?").run(ref, id);
 }
 
 export function setExecutionResult(

@@ -137,6 +137,48 @@ export const proposalRoutes: readonly Route[] = [
     },
   },
   {
+    // 执行者（agent）执行已批准提议的动作
+    method: "POST",
+    path: "/api/proposals/:id/run",
+    handler: async (ctx) => {
+      const id = parseId(ctx.params.id);
+      if (id === null) return badRequest("id 必须是正整数");
+      const outcome = await model.runApprovedProposal(ctx.db, id);
+      if (!outcome.ok) {
+        return {
+          status: outcome.status,
+          body: { error: outcome.error, ...(outcome.code ? { code: outcome.code } : {}) },
+        };
+      }
+      return { body: outcome.proposal };
+    },
+  },
+  {
+    // 执行者（agent）回写结束结果（例如判断不应执行）
+    method: "POST",
+    path: "/api/proposals/:id/finish",
+    handler: (ctx) => {
+      const id = parseId(ctx.params.id);
+      if (id === null) return badRequest("id 必须是正整数");
+      const body = ctx.body;
+      if (typeof body !== "object" || body === null || Array.isArray(body)) {
+        return badRequest("请求体必须是 JSON 对象");
+      }
+      const raw = body as Record<string, unknown>;
+      const outcome = model.finishProposal(ctx.db, id, {
+        ok: raw.ok === true,
+        summary: typeof raw.summary === "string" ? raw.summary.slice(0, 4000) : "",
+      });
+      if (!outcome.ok) {
+        return {
+          status: outcome.status,
+          body: { error: outcome.error, ...(outcome.code ? { code: outcome.code } : {}) },
+        };
+      }
+      return { body: outcome.proposal };
+    },
+  },
+  {
     method: "POST",
     path: "/api/proposals/:id/decide",
     handler: async (ctx) => {

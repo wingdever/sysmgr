@@ -102,6 +102,8 @@ const USAGE = `sysmgr-ctl — sysmgr HTTP API 薄 CLI（SYSMGR_URL=${BASE}）
         [--source '<text>'] [--supersedes <id>] [--expires-in <sec>]
   sysmgr-ctl proposals comment <id> --body '<text>' [--author <name>]
   sysmgr-ctl proposals decide <id> --approval '<json>' | --approval-file <path>
+  sysmgr-ctl proposals run <id>                  执行已批准提议的动作（agent 执行者使用）
+  sysmgr-ctl proposals finish <id> --ok|--fail [--summary '<text>']  回写执行者结果
 `;
 
 async function main(): Promise<void> {
@@ -226,6 +228,26 @@ async function main(): Promise<void> {
       const data = await request("POST", `/api/proposals/${encodeURIComponent(id)}/comments`, {
         author: flags.author ?? process.env.USER ?? "anonymous",
         body,
+      });
+      process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+      return;
+    }
+    if (sub === "run") {
+      const id = rest[1];
+      if (!id) throw new Error("缺少提议 id");
+      const data = await request("POST", `/api/proposals/${encodeURIComponent(id)}/run`, {});
+      process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+      return;
+    }
+    if (sub === "finish") {
+      const id = rest[1];
+      if (!id) throw new Error("缺少提议 id");
+      const ok = flags.ok !== undefined && flags.fail === undefined;
+      const fail = flags.fail !== undefined && flags.ok === undefined;
+      if (!ok && !fail) throw new Error("需要 --ok 或 --fail 之一");
+      const data = await request("POST", `/api/proposals/${encodeURIComponent(id)}/finish`, {
+        ok,
+        summary: flags.summary ?? "",
       });
       process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
       return;

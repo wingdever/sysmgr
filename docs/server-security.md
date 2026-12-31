@@ -56,14 +56,16 @@ sysmgr 在服务器上以同一 core 与模块体系运行，为服务器上的 
 
 ### 必须提议（`tier = approval`，高风险）
 
-| 动作 id | 参数 | 说明 |
-|---|---|---|
-| `services.start` | `unit` | 启动 systemd 单元 |
-| `services.stop` | `unit` | 停止 systemd 单元 |
-| `services.enable` | `unit` | 启用开机自启 |
-| `services.disable` | `unit` | 禁用开机自启 |
-| `services.reload` | `unit` | 重载单元配置 |
-| `apt.upgrade` | 无 | 升级全部待更新软件包（`apt-get -y upgrade`，保留现有 conffile 选择） |
+| 动作 id | 参数 | 执行者 | 说明 |
+|---|---|---|---|
+| `services.start` | `unit` | helper | 启动 systemd 单元 |
+| `services.stop` | `unit` | helper | 停止 systemd 单元 |
+| `services.enable` | `unit` | helper | 启用开机自启 |
+| `services.disable` | `unit` | helper | 禁用开机自启 |
+| `services.reload` | `unit` | helper | 重载单元配置 |
+| `apt.upgrade` | 无 | codebuddy | 升级待更新软件包（复杂操作：批准后移交 CodeBuddy agent，由它调用助手执行 `apt-get -y upgrade` 并做校验/收尾） |
+
+**执行者**：每个动作在清单里声明 `executor`——`helper` 表示批准后由 sysmgr 的 root 特权助手直接执行这个原子动作；`codebuddy` 表示批准后把提议移交给 CodeBuddy agent 执行（经 `codebuddy-service` 的 `POST /assignments` 派工，默认目标实例 `workspace_id 4 / instance 1`，可用 `SYSMGR_CODEBUDDY_URL`、`SYSMGR_CODEBUDDY_TOKEN_FILE`、`SYSMGR_EXECUTOR_WORKSPACE_ID`、`SYSMGR_EXECUTOR_INSTANCE` 覆盖）。
 
 其余高风险方向（改 sshd 配置、改防火墙策略、改监听地址或 nginx/TLS 配置、增删设备授权或凭据、批量封禁 CIDR）按同一机制进入清单：先登记动作与执行器，才可经提议与签名批准执行。
 
@@ -90,14 +92,16 @@ sysmgr 在服务器上以同一 core 与模块体系运行，为服务器上的 
 - **验签在执行点**：助手校验动作分级与参数白名单；`approval` 级动作在 `SYSMGR_APPROVAL_ENFORCE=1` 时要求请求携带批准载荷，助手独立验签、核对动作与参数哈希、检查过期，并以提议 id 记录单次使用（`SYSMGR_APPROVAL_LEDGER`，防重放）。sysmgr 路由、codebuddy 或任何同用户进程即便直连助手 socket，也拿不到有效签名，闸门不被绕过。
 - **决定可经任意渠道搬运**：签名绑定所批内容，`agent-host`、`codebuddy` 转交或手工粘贴均可；通道只负责运输，不负责认证。
 - **读与评论**：同设备渠道（本机回环、`agent-host` 代理手机）均可读取提议与追加意见，不要求签名。
-- **执行**：提议模块校验签名后调用助手；助手再次验签后按动作白名单执行，结果（成功 / 失败）写回提议。
+- **执行**：提议模块校验签名后按 `executor` 移交：
+  - `helper`：sysmgr 调用助手，助手再次验签后执行，结果写回提议（`executed` / `failed`）。
+  - `codebuddy`：sysmgr 保存批准对象，经 `codebuddy-service` 派发一个 Assignment（提示词包含提议 id、动作、参数、依据、回滚与执行边界：只执行本条已批准动作，收尾只能用 `auto` 级动作，判断不该执行时用 `finish --fail` 结束）；派工成功后提议保持 `approved` 并记录 `executorRef`（assignmentId），派工失败记 `failed`。执行者调用 `proposals run <id>`（sysmgr 用保存的批准对象调助手执行动作）把结果写回 `executed` / `failed`；也可调用 `proposals finish <id> --ok|--fail --summary` 直接回写结论。
 
 ## 6. 分工与消费
 
 - **sysmgr**：事实采集、确定性候选、提议存储与流转、受控执行。
 - **codebuddy**：`server-audit` 读事实、做归因与优先级、写分析与建议，经 CLI / HTTP 提交提议与意见；审查报告留在 `codebuddy-service` 报告历史，提议进 sysmgr。
 - **agent-host 与手机**：经同设备渠道拉取提议、追加意见、转交签名决定。
-- **接口**：HTTP API（`/api/network/*`、`/api/security/*`、`/api/proposals/*`）加薄 CLI `sysmgr-ctl`（`facts security|network`、`candidates`、`auto`、`allow list|add|delete`、`proposals actions|list|get|submit|comment|decide`）；另有零依赖 stdio MCP 薄壳 `src/mcp.ts`（工具 `sysmgr_facts`、`sysmgr_candidates`、`sysmgr_actions`、`sysmgr_proposals_list|get|submit|comment|decide`、`sysmgr_auto`），只做协议适配与转发，所有能力仍走同一 HTTP 路由。
+- **接口**：HTTP API（`/api/network/*`、`/api/security/*`、`/api/proposals/*`，含执行者用的 `POST /api/proposals/:id/run`、`/finish`）加薄 CLI `sysmgr-ctl`（`facts security|network`、`candidates`、`auto`、`allow list|add|delete`、`proposals actions|list|get|submit|comment|decide|run|finish`）；另有零依赖 stdio MCP 薄壳 `src/mcp.ts`（工具 `sysmgr_facts`、`sysmgr_candidates`、`sysmgr_actions`、`sysmgr_proposals_list|get|submit|comment|decide`、`sysmgr_auto`），只做协议适配与转发，所有能力仍走同一 HTTP 路由。
 
 ## 7. 待定
 

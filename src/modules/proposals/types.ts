@@ -29,6 +29,8 @@ export interface ProposalResult {
   stdout?: string;
   stderr?: string;
   error?: string;
+  /** 执行者（agent）给出的结果摘要。 */
+  summary?: string;
 }
 
 export interface Proposal {
@@ -41,6 +43,10 @@ export interface Proposal {
   rollback: string;
   source: string;
   status: ProposalStatus;
+  /** 批准后的执行者：helper（sysmgr 助手）或 codebuddy（移交 CodeBuddy agent）。 */
+  executor: "helper" | "codebuddy";
+  /** 移交给外部执行者后的引用（如 assignmentId）。 */
+  executorRef: string | null;
   supersedes: number | null;
   createdAt: number;
   expiresAt: number;

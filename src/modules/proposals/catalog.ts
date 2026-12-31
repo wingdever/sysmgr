@@ -15,6 +15,13 @@ import { credentialTargets } from "../security/targets.ts";
 
 export type RiskTier = "auto" | "approval";
 
+/**
+ * 提议被批准后由谁执行：
+ * - helper：sysmgr 的 root 特权助手直接执行一个白名单动作（简单、原子）；
+ * - codebuddy：移交给 CodeBuddy agent 执行（复杂操作，如软件升级与后续校验）。
+ */
+export type Executor = "helper" | "codebuddy";
+
 export interface ActionDef {
   id: string;
   tier: RiskTier;
@@ -23,35 +30,45 @@ export interface ActionDef {
   args: Record<string, "string" | "number">;
   /** 与该动作直接相关的事实 kind（提议的 facts 只能引用这些）。 */
   factKinds: readonly string[];
+  /** 批准后的执行者。 */
+  executor: Executor;
 }
 
 const SERVICE_FACT_KINDS = ["network.listener", "security.failedUnit"] as const;
 
 export const ACTIONS: readonly ActionDef[] = [
   // systemd 用户/系统单元：重启与清理失败属低风险；启停/禁用/改配置风格操作需批准
-  { id: "services.restart", tier: "auto", description: "重启服务单元", args: { unit: "string" }, factKinds: SERVICE_FACT_KINDS },
-  { id: "services.reset-failed", tier: "auto", description: "重置失败单元的失败状态", args: { unit: "string" }, factKinds: SERVICE_FACT_KINDS },
-  { id: "services.start", tier: "approval", description: "启动 systemd 单元", args: { unit: "string" }, factKinds: SERVICE_FACT_KINDS },
-  { id: "services.stop", tier: "approval", description: "停止 systemd 单元", args: { unit: "string" }, factKinds: SERVICE_FACT_KINDS },
-  { id: "services.enable", tier: "approval", description: "启用 systemd 单元开机自启", args: { unit: "string" }, factKinds: SERVICE_FACT_KINDS },
-  { id: "services.disable", tier: "approval", description: "禁用 systemd 单元开机自启", args: { unit: "string" }, factKinds: SERVICE_FACT_KINDS },
-  { id: "services.reload", tier: "approval", description: "重载 systemd 单元配置", args: { unit: "string" }, factKinds: SERVICE_FACT_KINDS },
+  { id: "services.restart", tier: "auto", executor: "helper", description: "重启服务单元", args: { unit: "string" }, factKinds: SERVICE_FACT_KINDS },
+  { id: "services.reset-failed", tier: "auto", executor: "helper", description: "重置失败单元的失败状态", args: { unit: "string" }, factKinds: SERVICE_FACT_KINDS },
+  { id: "services.start", tier: "approval", executor: "helper", description: "启动 systemd 单元", args: { unit: "string" }, factKinds: SERVICE_FACT_KINDS },
+  { id: "services.stop", tier: "approval", executor: "helper", description: "停止 systemd 单元", args: { unit: "string" }, factKinds: SERVICE_FACT_KINDS },
+  { id: "services.enable", tier: "approval", executor: "helper", description: "启用 systemd 单元开机自启", args: { unit: "string" }, factKinds: SERVICE_FACT_KINDS },
+  { id: "services.disable", tier: "approval", executor: "helper", description: "禁用 systemd 单元开机自启", args: { unit: "string" }, factKinds: SERVICE_FACT_KINDS },
+  { id: "services.reload", tier: "approval", executor: "helper", description: "重载 systemd 单元配置", args: { unit: "string" }, factKinds: SERVICE_FACT_KINDS },
 
   // 凭据文件权限收紧（只收紧、且限于白名单凭据路径）
   {
     id: "security.tightenPermissions",
     tier: "auto",
+    executor: "helper",
     description: "收紧凭据/密钥路径权限（chmod go-rwx，仅白名单路径）",
     args: { path: "string" },
     factKinds: ["security.credential"],
   },
 
   // 封禁 / 解封单个源 IP（仅限单个 IP，不接受网段）
-  { id: "network.blockIp", tier: "auto", description: "封禁单个源 IP（iptables/ip6tables 插入 DROP）", args: { ip: "string" }, factKinds: ["security.loginFailure"] },
-  { id: "network.unblockIp", tier: "auto", description: "解封单个源 IP（移除对应 DROP 规则）", args: { ip: "string" }, factKinds: ["security.loginFailure"] },
+  { id: "network.blockIp", tier: "auto", executor: "helper", description: "封禁单个源 IP（iptables/ip6tables 插入 DROP）", args: { ip: "string" }, factKinds: ["security.loginFailure"] },
+  { id: "network.unblockIp", tier: "auto", executor: "helper", description: "解封单个源 IP（移除对应 DROP 规则）", args: { ip: "string" }, factKinds: ["security.loginFailure"] },
 
-  // 软件更新（高风险：会改动系统软件包）
-  { id: "apt.upgrade", tier: "approval", description: "升级全部待更新软件包（apt-get -y upgrade）", args: {}, factKinds: ["security.updates"] },
+  // 软件更新（高风险且复杂：授权后移交 CodeBuddy agent 执行，含升级、校验与必要时收尾）
+  {
+    id: "apt.upgrade",
+    tier: "approval",
+    executor: "codebuddy",
+    description: "升级待更新软件包（授权后移交 CodeBuddy 执行）",
+    args: {},
+    factKinds: ["security.updates"],
+  },
 ];
 
 export type ProposalFactsValidation = { ok: true; facts: unknown[] } | { ok: false; error: string };

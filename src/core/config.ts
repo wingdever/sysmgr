@@ -57,6 +57,14 @@ export const config = {
     join(process.env.SYSMGR_OWNER_HOME ?? homedir(), "Projects/agent/user/remote/authorized_keys"),
   /** 已使用批准签名的单次记录（root 所有，仅助手读写）。 */
   approvalLedger: process.env.SYSMGR_APPROVAL_LEDGER ?? "/var/lib/sysmgr/approvals-used.log",
+  /** 外部执行者（CodeBuddy）的 codebuddy-service 地址与令牌文件（用于移交已批准提议）。 */
+  codebuddyUrl: process.env.SYSMGR_CODEBUDDY_URL ?? "http://127.0.0.1:18870",
+  codebuddyTokenFile:
+    process.env.SYSMGR_CODEBUDDY_TOKEN_FILE ??
+    join(process.env.SYSMGR_OWNER_HOME ?? homedir(), "Projects/codebuddy-service/data/service-token"),
+  /** 移交目标实例（默认 codebuddy-manager：workspace_id 4 / instance 1）。 */
+  executorWorkspaceId: Number(process.env.SYSMGR_EXECUTOR_WORKSPACE_ID ?? 4),
+  executorInstance: Number(process.env.SYSMGR_EXECUTOR_INSTANCE ?? 1),
 
   /**
    * 特权助手（root）监听的 unix socket 路径。

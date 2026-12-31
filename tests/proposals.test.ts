@@ -280,6 +280,111 @@ test("决定：签名不匹配 / 未知设备 / 过期的批准被拒", async ()
   assert.equal(model.proposalDetail(db, created.proposal.id, now + 1000)?.status, "pending");
 });
 
+test("执行者模型：复杂动作（apt.upgrade）批准后移交 CodeBuddy，由执行者 run 回写结果", async () => {
+  const db = freshDb();
+  const now = 1_700_000_000_000;
+  const created = model.submitProposal(
+    db,
+    {
+      action: "apt.upgrade",
+      args: {},
+      facts: [{ kind: "security.updates", total: 350, security: 224 }],
+      analysis: "升级安全更新",
+    },
+    now,
+  );
+  assert.equal(created.ok, true);
+  if (!created.ok) return;
+  assert.equal(created.proposal.executor, "codebuddy");
+
+  // 批准 → 移交派工，不直接执行动作
+  let dispatched: { id: number; action: string } | null = null;
+  const approved = await model.decideProposal(
+    db,
+    created.proposal.id,
+    signApproval({ id: created.proposal.id, action: created.proposal.action, args: created.proposal.args }, "approve", now + 600_000),
+    {
+      now: now + 1000,
+      authorizedKeysText,
+      dispatch: async (proposal) => {
+        dispatched = { id: proposal.id, action: proposal.action };
+        return { ok: true, assignmentId: "assign-42" };
+      },
+      execute: async () => {
+        throw new Error("should not execute directly for codebuddy executor");
+      },
+    },
+  );
+  assert.equal(approved.ok, true);
+  if (!approved.ok) return;
+  assert.equal(approved.proposal.status, "approved");
+  assert.equal(approved.proposal.executorRef, "assign-42");
+  assert.equal(approved.proposal.result, null);
+  assert.deepEqual(dispatched, { id: created.proposal.id, action: "apt.upgrade" });
+
+  // 执行者调用 run：用保存的批准对象执行动作并回写结果
+  const ran = await model.runApprovedProposal(db, created.proposal.id, {
+    execute: async () => ({ ok: true, code: 0, stdout: "upgraded", stderr: "" }),
+  });
+  assert.equal(ran.ok, true);
+  if (ran.ok) {
+    assert.equal(ran.proposal.status, "executed");
+    assert.equal(ran.proposal.result?.ok, true);
+  }
+
+  // 已执行的提议不可再 run
+  const again = await model.runApprovedProposal(db, created.proposal.id, {
+    execute: async () => ({ ok: true }),
+  });
+  assert.equal(again.ok, false);
+});
+
+test("执行者模型：派工失败与 finish 回写", async () => {
+  const db = freshDb();
+  const now = 1_700_000_000_000;
+
+  // 派工失败 → failed
+  const p1 = model.submitProposal(
+    db,
+    { action: "apt.upgrade", args: {}, facts: [{ kind: "security.updates" }] },
+    now,
+  );
+  assert.equal(p1.ok, true);
+  if (!p1.ok) return;
+  const failedDispatch = await model.decideProposal(
+    db,
+    p1.proposal.id,
+    signApproval({ id: p1.proposal.id, action: p1.proposal.action, args: p1.proposal.args }, "approve", now + 600_000),
+    { now: now + 1000, authorizedKeysText, dispatch: async () => ({ ok: false, error: "worker offline" }) },
+  );
+  assert.equal(failedDispatch.ok, true);
+  if (failedDispatch.ok) {
+    assert.equal(failedDispatch.proposal.status, "failed");
+    assert.equal(failedDispatch.proposal.result?.error, "worker offline");
+  }
+
+  // 执行者判断不应执行 → finish --fail
+  const p2 = model.submitProposal(
+    db,
+    { action: "apt.upgrade", args: {}, facts: [{ kind: "security.updates" }] },
+    now,
+  );
+  assert.equal(p2.ok, true);
+  if (!p2.ok) return;
+  await model.decideProposal(
+    db,
+    p2.proposal.id,
+    signApproval({ id: p2.proposal.id, action: p2.proposal.action, args: p2.proposal.args }, "approve", now + 600_000),
+    { now: now + 1000, authorizedKeysText, dispatch: async () => ({ ok: true, assignmentId: "assign-7" }) },
+  );
+  const finished = model.finishProposal(db, p2.proposal.id, { ok: false, summary: "磁盘空间不足，未执行" }, now + 5000);
+  assert.equal(finished.ok, true);
+  if (finished.ok) {
+    assert.equal(finished.proposal.status, "failed");
+    assert.equal(finished.proposal.result?.summary, "磁盘空间不足，未执行");
+  }
+});
+
 test("助手内验签：高风险动作需要有效批准签名、单次使用、参数绑定", () => {
   const now = 1_700_000_000_000;
   const dir = mkdtempSync(join(tmpdir(), "sysmgr-approval-"));

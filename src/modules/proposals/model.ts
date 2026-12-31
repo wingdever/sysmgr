@@ -9,6 +9,7 @@ import {
   validateActionArgs,
   validateProposalFacts,
 } from "./catalog.ts";
+import { dispatchToCodebuddy, type DispatchOutcome } from "./dispatch.ts";
 import * as store from "./store.ts";
 import type {
   Proposal,
@@ -89,6 +90,7 @@ export function submitProposal(
     analysis,
     rollback,
     source,
+    executor: def.executor,
     supersedes,
     createdAt: now,
     expiresAt: now + expiresInSec * 1000,
@@ -141,6 +143,8 @@ export interface DecideOptions {
     args: Record<string, unknown>;
     approval: unknown;
   }) => Promise<ProposalResult>;
+  /** 测试可注入；默认把提议移交给 CodeBuddy（codebuddy-service 的 assignments）。 */
+  dispatch?: (proposal: Proposal) => Promise<DispatchOutcome>;
 }
 
 export type DecideOutcome =
@@ -238,18 +242,93 @@ export async function decideProposal(
     choice,
     device: verified.device,
     signature: verified.approval.signature,
+    approvalJson: JSON.stringify(approvalInput),
     now,
     closedAt: choice === "reject" ? now : null,
   });
 
   if (choice === "approve") {
-    const execute = opts.execute ?? defaultExecute;
-    const result = await execute({
-      action: proposal.action,
-      args: proposal.args,
-      approval: approvalInput,
-    });
-    store.setExecutionResult(db, id, result, Date.now());
+    if (proposal.executor === "codebuddy") {
+      // 复杂操作：批准后不是直接执行，而是把提议移交给 CodeBuddy agent
+      const dispatch = opts.dispatch ?? dispatchToCodebuddy;
+      const outcome = await dispatch({
+        ...proposal,
+        status: "approved",
+        decisionChoice: choice,
+        decisionDevice: verified.device,
+        decidedAt: now,
+      });
+      if (!outcome.ok) {
+        store.setExecutionResult(db, id, { ok: false, error: outcome.error }, Date.now());
+      } else {
+        store.setExecutorRef(db, id, outcome.assignmentId);
+      }
+    } else {
+      // 简单原子动作：由 sysmgr 特权助手执行
+      const execute = opts.execute ?? defaultExecute;
+      const result = await execute({
+        action: proposal.action,
+        args: proposal.args,
+        approval: approvalInput,
+      });
+      store.setExecutionResult(db, id, result, Date.now());
+    }
   }
+  return { ok: true, proposal: proposalDetail(db, id, now) as ProposalDetail };
+}
+
+/**
+ * 执行者（agent）执行已批准提议的动作：使用批准时保存的设备签名批准对象调用特权助手。
+ * 仅允许对「已批准、非 helper 执行」的提议调用。
+ */
+export async function runApprovedProposal(
+  db: DatabaseSync,
+  id: number,
+  opts: { execute?: DecideOptions["execute"]; now?: number } = {},
+): Promise<DecideOutcome> {
+  const proposal = store.getProposal(db, id);
+  if (!proposal) return { ok: false, status: 404, error: "提议不存在" };
+  if (proposal.status !== "approved") {
+    return {
+      ok: false,
+      status: 409,
+      error: `提议当前状态为 ${proposal.status}，不可执行（需要 approved）`,
+      code: "proposal_not_approved",
+    };
+  }
+  const approvalJson = store.getDecisionApproval(db, id);
+  if (!approvalJson) {
+    return { ok: false, status: 409, error: "缺少批准记录，无法执行", code: "approval_missing" };
+  }
+  let approval: unknown;
+  try {
+    approval = JSON.parse(approvalJson);
+  } catch {
+    return { ok: false, status: 500, error: "批准记录损坏", code: "approval_invalid" };
+  }
+  const execute = opts.execute ?? defaultExecute;
+  const result = await execute({ action: proposal.action, args: proposal.args, approval });
+  store.setExecutionResult(db, id, result, opts.now ?? Date.now());
+  return { ok: true, proposal: proposalDetail(db, id, opts.now ?? Date.now()) as ProposalDetail };
+}
+
+/** 执行者（agent）回写结束结果（例如判断不应执行）：仅允许对已批准的提议调用。 */
+export function finishProposal(
+  db: DatabaseSync,
+  id: number,
+  outcome: { ok: boolean; summary: string },
+  now = Date.now(),
+): DecideOutcome {
+  const proposal = store.getProposal(db, id);
+  if (!proposal) return { ok: false, status: 404, error: "提议不存在" };
+  if (proposal.status !== "approved") {
+    return {
+      ok: false,
+      status: 409,
+      error: `提议当前状态为 ${proposal.status}，不可回写结果（需要 approved）`,
+      code: "proposal_not_approved",
+    };
+  }
+  store.setExecutionResult(db, id, { ok: outcome.ok, summary: outcome.summary }, now);
   return { ok: true, proposal: proposalDetail(db, id, now) as ProposalDetail };
 }
