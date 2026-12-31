@@ -21,6 +21,11 @@ interface ProposalRow {
   executor_ref: string | null;
   dispatch_at: number | null;
   revoked_at: number | null;
+  paused_at: number | null;
+  progress: string | null;
+  progress_at: number | null;
+  resume_session_id: string | null;
+  resume_count: number;
   decision_approval: string | null;
   supersedes: number | null;
   created_at: number;
@@ -65,6 +70,10 @@ function toProposal(row: ProposalRow): Proposal {
     executor: row.executor === "codebuddy" ? "codebuddy" : "helper",
     executorRef: row.executor_ref,
     dispatchAt: row.dispatch_at,
+    pausedAt: row.paused_at,
+    progress: row.progress ? parseJson<unknown>(row.progress, null) : null,
+    progressAt: row.progress_at,
+    resumeCount: row.resume_count ?? 0,
     supersedes: row.supersedes,
     createdAt: row.created_at,
     expiresAt: row.expires_at,
@@ -223,11 +232,62 @@ export function listDueDispatches(db: DatabaseSync, now: number): Proposal[] {
     .prepare(
       `SELECT * FROM proposal
         WHERE status = 'approved' AND executor = 'codebuddy' AND executor_ref IS NULL
+          AND paused_at IS NULL
           AND decision_choice = 'approve' AND dispatch_at IS NOT NULL AND dispatch_at <= ?
         ORDER BY dispatch_at ASC`,
     )
     .all(now) as unknown as ProposalRow[];
   return rows.map(toProposal);
+}
+
+/** 记录一次进度快照（可选更新用于恢复的 ACP 会话 id）。 */
+export function setProgress(
+  db: DatabaseSync,
+  id: number,
+  info: { progressJson: string; now: number; resumeSessionId?: string | null },
+): void {
+  if (info.resumeSessionId) {
+    db.prepare(
+      "UPDATE proposal SET progress = ?, progress_at = ?, resume_session_id = COALESCE(?, resume_session_id) WHERE id = ?",
+    ).run(info.progressJson, info.now, info.resumeSessionId, id);
+  } else {
+    db.prepare("UPDATE proposal SET progress = ?, progress_at = ? WHERE id = ?").run(
+      info.progressJson,
+      info.now,
+      id,
+    );
+  }
+}
+
+/** 标记执行被用户打断（暂停）：保留原 executorRef 便于查看最后一次进度。 */
+export function setPaused(
+  db: DatabaseSync,
+  id: number,
+  info: { now: number; progressJson?: string | null; resumeSessionId?: string | null },
+): void {
+  db.prepare(
+    `UPDATE proposal
+        SET paused_at = ?, progress = COALESCE(?, progress), progress_at = ?,
+            resume_session_id = COALESCE(?, resume_session_id)
+      WHERE id = ?`,
+  ).run(info.now, info.progressJson ?? null, info.now, info.resumeSessionId ?? null, id);
+}
+
+/** 恢复执行：换上新的 assignment，清空暂停与进度，恢复次数 +1。 */
+export function setResumed(db: DatabaseSync, id: number, info: { executorRef: string; now: number }): void {
+  db.prepare(
+    `UPDATE proposal
+        SET executor_ref = ?, paused_at = NULL, progress = NULL, progress_at = NULL,
+            resume_count = resume_count + 1, dispatch_at = NULL
+      WHERE id = ?`,
+  ).run(info.executorRef, id);
+}
+
+export function getResumeSessionId(db: DatabaseSync, id: number): string | null {
+  const row = db.prepare("SELECT resume_session_id FROM proposal WHERE id = ?").get(id) as
+    | { resume_session_id: string | null }
+    | undefined;
+  return row?.resume_session_id ?? null;
 }
 
 /** 缓冲期内撤销批准：标 rejected、清空待移交时间、写回撤销结果。 */

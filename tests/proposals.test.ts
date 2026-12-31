@@ -340,6 +340,44 @@ test("执行者模型：复杂动作（apt.upgrade）批准后移交 CodeBuddy�
   assert.equal(again.ok, false);
 });
 
+test("异步 run：立即返回 accepted，后台执行完成后写回结果；执行中不可重复 run", async () => {
+  const db = freshDb();
+  const now = 1_700_000_000_000;
+  const created = model.submitProposal(
+    db,
+    { action: "apt.upgrade", args: {}, facts: [{ kind: "security.updates" }] },
+    now,
+  );
+  assert.equal(created.ok, true);
+  if (!created.ok) return;
+  const id = created.proposal.id;
+  await model.decideProposal(
+    db,
+    id,
+    signApproval({ id, action: "apt.upgrade", args: {} }, "approve", now + 600_000),
+    { now: now + 1000, graceSec: 0, authorizedKeysText, dispatch: async () => ({ ok: true, assignmentId: "assign-a" }) },
+  );
+  const started = model.startApprovedProposalRun(db, id, {
+    execute: async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return { ok: true, code: 0, stdout: "done", stderr: "" };
+    },
+  });
+  assert.equal(started.ok, true);
+  if (started.ok) {
+    assert.equal(started.accepted, true);
+    assert.equal(started.proposal.status, "approved"); // 立即返回时还没写结果
+  }
+  const again = model.startApprovedProposalRun(db, id, { execute: async () => ({ ok: true }) });
+  assert.equal(again.ok, false);
+  if (!again.ok) assert.equal(again.code, "proposal_run_in_flight");
+
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  const after = model.proposalDetail(db, id);
+  assert.equal(after?.status, "executed");
+  assert.equal(after?.result?.ok, true);
+});
+
 test("执行者模型：派工失败与 finish 回写", async () => {
   const db = freshDb();
   const now = 1_700_000_000_000;
@@ -383,6 +421,129 @@ test("执行者模型：派工失败与 finish 回写", async () => {
   if (finished.ok) {
     assert.equal(finished.proposal.status, "failed");
     assert.equal(finished.proposal.result?.summary, "磁盘空间不足，未执行");
+  }
+});
+
+test("执行中：进度查询、打断（暂停）、恢复", async () => {
+  const db = freshDb();
+  const now = 1_700_000_000_000;
+  const created = model.submitProposal(
+    db,
+    { action: "apt.upgrade", args: {}, facts: [{ kind: "security.updates" }], analysis: "升级" },
+    now,
+  );
+  assert.equal(created.ok, true);
+  if (!created.ok) return;
+  const id = created.proposal.id;
+  await model.decideProposal(
+    db,
+    id,
+    signApproval({ id, action: "apt.upgrade", args: {} }, "approve", now + 600_000),
+    { now: now + 1000, graceSec: 0, authorizedKeysText, dispatch: async () => ({ ok: true, assignmentId: "assign-1" }) },
+  );
+
+  // 进度：向执行者查询并回存
+  const prog = await model.refreshProposalProgress(db, id, {
+    now: now + 2000,
+    fetchProgress: async () => ({
+      ok: true,
+      active: true,
+      progress: {
+        state: "running",
+        acpSessionId: "acp-9",
+        text: "正在刷新软件包索引",
+        lastTool: { name: "Bash", status: "in_progress" },
+      },
+    }),
+  });
+  assert.equal(prog.ok, true);
+  if (prog.ok) {
+    assert.equal((prog.proposal.progress as { text: string }).text, "正在刷新软件包索引");
+    assert.equal(prog.proposal.progressAt, now + 2000);
+    assert.equal(prog.proposal.pausedAt, null);
+  }
+
+  // 打断：取消 assignment，记录暂停点与会话 id
+  let cancelledRef: string | null = null;
+  const interrupted = await model.interruptProposal(db, id, {
+    now: now + 3000,
+    fetchProgress: async () => ({ ok: true, active: true, progress: { acpSessionId: "acp-9", state: "running" } }),
+    cancel: async (ref) => {
+      cancelledRef = ref;
+      return { ok: true };
+    },
+  });
+  assert.equal(interrupted.ok, true);
+  assert.equal(cancelledRef, "assign-1");
+  if (interrupted.ok) {
+    assert.equal(interrupted.proposal.pausedAt, now + 3000);
+    assert.equal(interrupted.proposal.executorRef, "assign-1");
+  }
+  // 已暂停不能再打断
+  const again = await model.interruptProposal(db, id, {
+    now: now + 3100,
+    fetchProgress: async () => ({ ok: true, progress: null }),
+    cancel: async () => ({ ok: true }),
+  });
+  assert.equal(again.ok, false);
+  if (!again.ok) assert.equal(again.code, "proposal_not_running");
+
+  // 恢复：以保存的会话 id 派新的 assignment
+  let resumedProposal: { id: number; resumeCount: number } | null = null;
+  const resumed = await model.resumeProposal(db, id, {
+    now: now + 4000,
+    dispatch: async (p) => {
+      resumedProposal = { id: p.id, resumeCount: p.resumeCount };
+      return { ok: true, assignmentId: "assign-2" };
+    },
+  });
+  assert.equal(resumed.ok, true);
+  assert.deepEqual(resumedProposal, { id, resumeCount: 0 });
+  if (resumed.ok) {
+    assert.equal(resumed.proposal.executorRef, "assign-2");
+    assert.equal(resumed.proposal.pausedAt, null);
+    assert.equal(resumed.proposal.resumeCount, 1);
+    assert.equal(resumed.proposal.progress, null);
+  }
+  // 未暂停不能再恢复
+  const resumeAgain = await model.resumeProposal(db, id, {
+    now: now + 5000,
+    dispatch: async () => ({ ok: true, assignmentId: "nope" }),
+  });
+  assert.equal(resumeAgain.ok, false);
+  if (!resumeAgain.ok) assert.equal(resumeAgain.code, "proposal_not_paused");
+});
+
+test("执行中：执行者已产出报告且无结果时，请求进度会据报告收尾", async () => {
+  const db = freshDb();
+  const now = 1_700_000_000_000;
+  const created = model.submitProposal(
+    db,
+    { action: "apt.upgrade", args: {}, facts: [{ kind: "security.updates" }] },
+    now,
+  );
+  assert.equal(created.ok, true);
+  if (!created.ok) return;
+  await model.decideProposal(
+    db,
+    created.proposal.id,
+    signApproval({ id: created.proposal.id, action: "apt.upgrade", args: {} }, "approve", now + 600_000),
+    { now: now + 1000, graceSec: 0, authorizedKeysText, dispatch: async () => ({ ok: true, assignmentId: "assign-9" }) },
+  );
+  const done = await model.refreshProposalProgress(db, created.proposal.id, {
+    now: now + 20_000,
+    fetchProgress: async () => ({
+      ok: true,
+      active: false,
+      progress: { state: "done", acpSessionId: "acp-9" },
+      report: { status: "ready", summary: "升级完成，校验通过", acpSessionId: "acp-9" },
+    }),
+  });
+  assert.equal(done.ok, true);
+  if (done.ok) {
+    assert.equal(done.proposal.status, "executed");
+    assert.equal(done.proposal.result?.ok, true);
+    assert.equal(done.proposal.result?.summary, "升级完成，校验通过");
   }
 });
 

@@ -64,7 +64,7 @@ export const HELPER_ACTIONS: Record<string, ActionBuilder> = {
       "Dpkg::Options::=--force-confold",
       "upgrade",
     ],
-    timeoutMs: 600_000,
+    timeoutMs: 1_800_000,
   }),
 
   // 以下为只读事实类动作：固定 argv、无参数、无副作用（仅 root 可读的安全事实）

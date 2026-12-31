@@ -94,6 +94,8 @@ sysmgr 在服务器上以同一 core 与模块体系运行，为服务器上的 
 - **决定可经任意渠道搬运**：签名绑定所批内容，`agent-host`、`codebuddy` 转交或手工粘贴均可；通道只负责运输，不负责认证。
 - **读与评论**：同设备渠道（本机回环、`agent-host` 代理手机）均可读取提议与追加意见，不要求签名。
 - **缓冲期与撤销**：`codebuddy` 执行的提议在批准后先进入缓冲期（`SYSMGR_APPROVAL_GRACE_SEC`，默认 60 秒；`dispatchAt` 记录到点时间），期间尚未移交（`executorRef` 为空），用户可用设备签名再签一个 `reject` 调 `POST /api/proposals/:id/revoke`（CLI `proposals revoke`）撤销批准，提议变 `rejected` 且不再派工；缓冲期结束由进程内调度（每 3 秒扫描 `dispatchAt` 到期项）派工，进程重启后也会续上。`helper` 执行的动作批准后立即执行，无缓冲期。
+- **进度、打断与恢复**：执行中的 `codebuddy` 提议可通过 `GET /api/proposals/:id/progress`（CLI `proposals progress`）向 `codebuddy-service` 取该 assignment 的进度快照（文本尾段、最近工具调用、ACP 会话 id）并回存；若执行者已产出最终报告而动作结果未写回，会按报告状态自动收尾。`POST /api/proposals/:id/interrupt`（CLI `proposals interrupt`）取消该 assignment 并记录暂停点与会话 id（状态仍 `approved`、`pausedAt` 非空）；`POST /api/proposals/:id/resume`（CLI `proposals resume`）以保存的 `resumeSessionId` 派发新的 assignment 继续（`resumeCount` 递增）。
+- **异步执行**：执行者调用 `proposals run <id>` 时立即返回 `accepted`，已批准动作在后台由特权助手执行并回写结果（避免执行者命令超时打断长操作，如软件升级）；执行者随后用 `proposals progress <id>` 查看 `executed` / `failed`。同一提议执行中重复 `run` 返回 409 `proposal_run_in_flight`。
 - **执行**：提议模块校验签名后按 `executor` 移交：
   - `helper`：sysmgr 调用助手，助手再次验签后执行，结果写回提议（`executed` / `failed`）。
   - `codebuddy`：sysmgr 保存批准对象，经 `codebuddy-service` 派发一个 Assignment（提示词包含提议 id、动作、参数、依据、回滚与执行边界：只执行本条已批准动作，收尾只能用 `auto` 级动作，判断不该执行时用 `finish --fail` 结束）；派工成功后提议保持 `approved` 并记录 `executorRef`（assignmentId），派工失败记 `failed`。执行者调用 `proposals run <id>`（sysmgr 用保存的批准对象调助手执行动作）把结果写回 `executed` / `failed`；也可调用 `proposals finish <id> --ok|--fail --summary` 直接回写结论。
@@ -103,7 +105,7 @@ sysmgr 在服务器上以同一 core 与模块体系运行，为服务器上的 
 - **sysmgr**：事实采集、确定性候选、提议存储与流转、受控执行。
 - **codebuddy**：`server-audit` 读事实、做归因与优先级、写分析与建议，经 CLI / HTTP 提交提议与意见；审查报告留在 `codebuddy-service` 报告历史，提议进 sysmgr。
 - **agent-host 与手机**：经同设备渠道拉取提议、追加意见、转交签名决定。
-- **接口**：HTTP API（`/api/network/*`、`/api/security/*`、`/api/proposals/*`，含执行者用的 `POST /api/proposals/:id/run`、`/finish`）加薄 CLI `sysmgr-ctl`（`facts security|network`、`candidates`、`auto`、`allow list|add|delete`、`proposals actions|list|get|submit|comment|decide|run|finish`）；另有零依赖 stdio MCP 薄壳 `src/mcp.ts`（工具 `sysmgr_facts`、`sysmgr_candidates`、`sysmgr_actions`、`sysmgr_proposals_list|get|submit|comment|decide`、`sysmgr_auto`），只做协议适配与转发，所有能力仍走同一 HTTP 路由。
+- **接口**：HTTP API（`/api/network/*`、`/api/security/*`、`/api/proposals/*`，含执行者用的 `POST /api/proposals/:id/run`、`/finish`、`/progress`、`/interrupt`、`/resume`、`/revoke`）加薄 CLI `sysmgr-ctl`（`facts security|network`、`candidates`、`auto`、`allow list|add|delete`、`proposals actions|list|get|submit|comment|decide|run|finish|progress|interrupt|resume|revoke`）；另有零依赖 stdio MCP 薄壳 `src/mcp.ts`（工具 `sysmgr_facts`、`sysmgr_candidates`、`sysmgr_actions`、`sysmgr_proposals_list|get|submit|comment|decide`、`sysmgr_auto`），只做协议适配与转发，所有能力仍走同一 HTTP 路由。
 
 ## 7. 待定
 

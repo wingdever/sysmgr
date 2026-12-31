@@ -9,7 +9,13 @@ import {
   validateActionArgs,
   validateProposalFacts,
 } from "./catalog.ts";
-import { dispatchToCodebuddy, type DispatchOutcome } from "./dispatch.ts";
+import {
+  cancelExecutorAssignment,
+  dispatchToCodebuddy,
+  fetchExecutorProgress,
+  type DispatchOutcome,
+  type ExecutorProgressOutcome,
+} from "./dispatch.ts";
 import * as store from "./store.ts";
 import type {
   Proposal,
@@ -172,7 +178,7 @@ async function defaultExecute(request: {
         args: request.args,
         approval: request.approval,
       },
-      600_000,
+      1_800_000,
     );
     return {
       ok: reply.ok,
@@ -322,6 +328,101 @@ export async function dispatchDueProposals(
   return handled;
 }
 
+/**
+ * 请求执行中提议的进度：向 codebuddy-service 取该 assignment 的进度快照并存入提议。
+ * 若执行者已产出最终报告但尚未回写动作结果，则据报告状态收尾（ready → executed，否则 failed）。
+ */
+export async function refreshProposalProgress(
+  db: DatabaseSync,
+  id: number,
+  opts: { now?: number; fetchProgress?: (assignmentId: string) => Promise<ExecutorProgressOutcome> } = {},
+): Promise<DecideOutcome> {
+  const now = opts.now ?? Date.now();
+  const proposal = store.getProposal(db, id);
+  if (!proposal) return { ok: false, status: 404, error: "提议不存在" };
+  if (!proposal.executorRef) return { ok: true, proposal: proposalDetail(db, id, now) as ProposalDetail };
+  const fetchProgress = opts.fetchProgress ?? fetchExecutorProgress;
+  const res = await fetchProgress(proposal.executorRef);
+  if (res.ok) {
+    const prog = (res.progress ?? null) as { acpSessionId?: string } | null;
+    const report = (res.report ?? null) as { acpSessionId?: string; status?: string; summary?: string } | null;
+    const snapshot = prog ?? (report ? { state: "reported", report } : null);
+    const resumeSessionId = prog?.acpSessionId ?? report?.acpSessionId ?? null;
+    if (snapshot) {
+      store.setProgress(db, id, { progressJson: JSON.stringify(snapshot), now, resumeSessionId });
+    }
+    if (!res.active && report && proposal.status === "approved" && proposal.result === null) {
+      store.setExecutionResult(
+        db,
+        id,
+        {
+          ok: report.status === "ready",
+          summary: String(report.summary ?? "").slice(0, 2000),
+        },
+        now,
+      );
+    }
+  }
+  return { ok: true, proposal: proposalDetail(db, id, now) as ProposalDetail };
+}
+
+export interface InterruptOptions {
+  now?: number;
+  fetchProgress?: (assignmentId: string) => Promise<ExecutorProgressOutcome>;
+  cancel?: (assignmentId: string) => Promise<{ ok: true } | { ok: false; error: string }>;
+}
+
+/** 打断执行中的提议：取消 executor 正在跑的 assignment，并记录暂停点（可恢复）。 */
+export async function interruptProposal(
+  db: DatabaseSync,
+  id: number,
+  opts: InterruptOptions = {},
+): Promise<DecideOutcome> {
+  const now = opts.now ?? Date.now();
+  const proposal = store.getProposal(db, id);
+  if (!proposal) return { ok: false, status: 404, error: "提议不存在" };
+  if (
+    proposal.status !== "approved" ||
+    proposal.executor !== "codebuddy" ||
+    !proposal.executorRef ||
+    proposal.pausedAt !== null
+  ) {
+    return { ok: false, status: 409, error: "提议当前不在执行中", code: "proposal_not_running" };
+  }
+  const fetchProgress = opts.fetchProgress ?? fetchExecutorProgress;
+  const cancel = opts.cancel ?? cancelExecutorAssignment;
+  const before = await fetchProgress(proposal.executorRef);
+  const cancelled = await cancel(proposal.executorRef);
+  if (!cancelled.ok) return { ok: false, status: 502, error: cancelled.error, code: "cancel_failed" };
+  const prog = (before.ok ? before.progress : null) as { acpSessionId?: string } | null;
+  store.setPaused(db, id, {
+    now,
+    progressJson: before.ok && before.progress ? JSON.stringify(before.progress) : null,
+    resumeSessionId: prog?.acpSessionId ?? null,
+  });
+  return { ok: true, proposal: proposalDetail(db, id, now) as ProposalDetail };
+}
+
+/** 恢复已暂停的提议：以保存的 ACP 会话 id 继续，派发新的 assignment。 */
+export async function resumeProposal(
+  db: DatabaseSync,
+  id: number,
+  opts: { now?: number; dispatch?: (proposal: Proposal) => Promise<DispatchOutcome> } = {},
+): Promise<DecideOutcome> {
+  const now = opts.now ?? Date.now();
+  const proposal = store.getProposal(db, id);
+  if (!proposal) return { ok: false, status: 404, error: "提议不存在" };
+  if (proposal.status !== "approved" || proposal.executor !== "codebuddy" || proposal.pausedAt === null) {
+    return { ok: false, status: 409, error: "提议当前未暂停，不能恢复", code: "proposal_not_paused" };
+  }
+  const resumeSessionId = store.getResumeSessionId(db, id);
+  const dispatch = opts.dispatch ?? ((p: Proposal) => dispatchToCodebuddy(p, { resumeSessionId }));
+  const outcome = await dispatch(proposal);
+  if (!outcome.ok) return { ok: false, status: 502, error: outcome.error, code: "dispatch_failed" };
+  store.setResumed(db, id, { executorRef: outcome.assignmentId, now });
+  return { ok: true, proposal: proposalDetail(db, id, now) as ProposalDetail };
+}
+
 /** 缓冲期内撤销批准：需要设备签名（签名为 reject，绑定同一提议），仅对尚未移交的 agent 执行者提议有效。 */
 export async function revokeProposal(
   db: DatabaseSync,
@@ -409,6 +510,62 @@ export async function runApprovedProposal(
   const result = await execute({ action: proposal.action, args: proposal.args, approval });
   store.setExecutionResult(db, id, result, opts.now ?? Date.now());
   return { ok: true, proposal: proposalDetail(db, id, opts.now ?? Date.now()) as ProposalDetail };
+}
+
+const runInFlight = new Set<number>();
+
+export type RunOutcome =
+  | { ok: true; accepted?: boolean; proposal: ProposalDetail }
+  | { ok: false; status: number; error: string; code?: string };
+
+/**
+ * 执行者的非阻塞入口：校验后立即返回 accepted，动作在后台由特权助手执行并回写结果。
+ * 这样执行者（CodeBuddy）的命令超时不会中断长时间动作（如 apt 升级）。
+ */
+export function startApprovedProposalRun(
+  db: DatabaseSync,
+  id: number,
+  opts: { execute?: DecideOptions["execute"] } = {},
+): RunOutcome {
+  const proposal = store.getProposal(db, id);
+  if (!proposal) return { ok: false, status: 404, error: "提议不存在" };
+  if (proposal.status !== "approved") {
+    return {
+      ok: false,
+      status: 409,
+      error: `提议当前状态为 ${proposal.status}，不可执行（需要 approved）`,
+      code: "proposal_not_approved",
+    };
+  }
+  if (proposal.pausedAt !== null) {
+    return { ok: false, status: 409, error: "提议已暂停，请先恢复再执行", code: "proposal_paused" };
+  }
+  if (runInFlight.has(id)) {
+    return { ok: false, status: 409, error: "该提议的动作正在执行中", code: "proposal_run_in_flight" };
+  }
+  const approvalJson = store.getDecisionApproval(db, id);
+  if (!approvalJson) {
+    return { ok: false, status: 409, error: "缺少批准记录，无法执行", code: "approval_missing" };
+  }
+  let approval: unknown;
+  try {
+    approval = JSON.parse(approvalJson);
+  } catch {
+    return { ok: false, status: 500, error: "批准记录损坏", code: "approval_invalid" };
+  }
+  const execute = opts.execute ?? defaultExecute;
+  runInFlight.add(id);
+  void execute({ action: proposal.action, args: proposal.args, approval })
+    .then((result) => {
+      store.setExecutionResult(db, id, result, Date.now());
+    })
+    .catch((error: unknown) => {
+      store.setExecutionResult(db, id, { ok: false, error: (error as Error).message }, Date.now());
+    })
+    .finally(() => {
+      runInFlight.delete(id);
+    });
+  return { ok: true, accepted: true, proposal: proposalDetail(db, id) as ProposalDetail };
 }
 
 /** 执行者（agent）回写结束结果（例如判断不应执行）：仅允许对已批准的提议调用。 */

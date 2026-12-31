@@ -137,13 +137,13 @@ export const proposalRoutes: readonly Route[] = [
     },
   },
   {
-    // 执行者（agent）执行已批准提议的动作
-    method: "POST",
-    path: "/api/proposals/:id/run",
+    // 请求执行中提议的进度（向 codebuddy-service 取快照并回存）
+    method: "GET",
+    path: "/api/proposals/:id/progress",
     handler: async (ctx) => {
       const id = parseId(ctx.params.id);
       if (id === null) return badRequest("id 必须是正整数");
-      const outcome = await model.runApprovedProposal(ctx.db, id);
+      const outcome = await model.refreshProposalProgress(ctx.db, id);
       if (!outcome.ok) {
         return {
           status: outcome.status,
@@ -151,6 +151,58 @@ export const proposalRoutes: readonly Route[] = [
         };
       }
       return { body: outcome.proposal };
+    },
+  },
+  {
+    // 暂时打断执行中的提议（取消 assignment，记录暂停点，可恢复）
+    method: "POST",
+    path: "/api/proposals/:id/interrupt",
+    handler: async (ctx) => {
+      const id = parseId(ctx.params.id);
+      if (id === null) return badRequest("id 必须是正整数");
+      const outcome = await model.interruptProposal(ctx.db, id);
+      if (!outcome.ok) {
+        return {
+          status: outcome.status,
+          body: { error: outcome.error, ...(outcome.code ? { code: outcome.code } : {}) },
+        };
+      }
+      return { body: outcome.proposal };
+    },
+  },
+  {
+    // 恢复被暂停的提议（以保存的 ACP 会话继续）
+    method: "POST",
+    path: "/api/proposals/:id/resume",
+    handler: async (ctx) => {
+      const id = parseId(ctx.params.id);
+      if (id === null) return badRequest("id 必须是正整数");
+      const outcome = await model.resumeProposal(ctx.db, id);
+      if (!outcome.ok) {
+        return {
+          status: outcome.status,
+          body: { error: outcome.error, ...(outcome.code ? { code: outcome.code } : {}) },
+        };
+      }
+      return { body: outcome.proposal };
+    },
+  },
+  {
+    // 执行者（agent）执行已批准提议的动作
+    method: "POST",
+    path: "/api/proposals/:id/run",
+    handler: async (ctx) => {
+      const id = parseId(ctx.params.id);
+      if (id === null) return badRequest("id 必须是正整数");
+      // 非阻塞：立即返回 accepted，动作在后台由特权助手执行并回写结果
+      const outcome = model.startApprovedProposalRun(ctx.db, id);
+      if (!outcome.ok) {
+        return {
+          status: outcome.status,
+          body: { error: outcome.error, ...(outcome.code ? { code: outcome.code } : {}) },
+        };
+      }
+      return { body: { accepted: true, ...outcome.proposal } };
     },
   },
   {

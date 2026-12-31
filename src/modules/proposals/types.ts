@@ -49,6 +49,13 @@ export interface Proposal {
   executorRef: string | null;
   /** 计划移交执行者的时间（批准后经过缓冲期）；缓冲期内可撤销。 */
   dispatchAt: number | null;
+  /** 执行被用户打断的时间；非空表示已暂停、可恢复。 */
+  pausedAt: number | null;
+  /** 最近一次取到的执行者进度快照。 */
+  progress: unknown;
+  progressAt: number | null;
+  /** 已恢复执行次数。 */
+  resumeCount: number;
   supersedes: number | null;
   createdAt: number;
   expiresAt: number;

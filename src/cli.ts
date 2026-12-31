@@ -103,6 +103,9 @@ const USAGE = `sysmgr-ctl — sysmgr HTTP API 薄 CLI（SYSMGR_URL=${BASE}）
   sysmgr-ctl proposals comment <id> --body '<text>' [--author <name>]
   sysmgr-ctl proposals decide <id> --approval '<json>' | --approval-file <path>
   sysmgr-ctl proposals revoke <id> --approval '<json>' | --approval-file <path>  缓冲期内撤销批准
+  sysmgr-ctl proposals progress <id>             请求执行中提议的进度
+  sysmgr-ctl proposals interrupt <id>            暂时打断执行中的提议（可恢复）
+  sysmgr-ctl proposals resume <id>               恢复被暂停的提议
   sysmgr-ctl proposals run <id>                  执行已批准提议的动作（agent 执行者使用）
   sysmgr-ctl proposals finish <id> --ok|--fail [--summary '<text>']  回写执行者结果
 `;
@@ -230,6 +233,14 @@ async function main(): Promise<void> {
         author: flags.author ?? process.env.USER ?? "anonymous",
         body,
       });
+      process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+      return;
+    }
+    if (sub === "progress" || sub === "interrupt" || sub === "resume") {
+      const id = rest[1];
+      if (!id) throw new Error("缺少提议 id");
+      const method = sub === "progress" ? "GET" : "POST";
+      const data = await request(method, `/api/proposals/${encodeURIComponent(id)}/${sub}`, method === "POST" ? {} : undefined);
       process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
       return;
     }
