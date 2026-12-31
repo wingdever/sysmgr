@@ -5,6 +5,7 @@ import { migrate, openDatabase } from "../src/core/db.ts";
 import * as model from "../src/modules/network/model.ts";
 import * as store from "../src/modules/network/store.ts";
 import * as captures from "../src/modules/network/captures.ts";
+import * as policyMod from "../src/modules/network/capture-policy.ts";
 import * as trafficStore from "../src/modules/network/traffic-store.ts";
 import type { PortEntry } from "../src/modules/ports/types.ts";
 
@@ -162,6 +163,75 @@ test("流量历史：采样入库、按窗口聚合与尖峰识别", () => {
   // 清理早于 cutoff 的采样
   assert.equal(pruneTrafficSamples(db, base + 60_000), 4);
   assert.equal(readTrafficRows(db, "eth0", base, base + 200_000).length, 6);
+});
+
+test("抓包策略：默认策略护栏、结构化规则生成 BPF、策略参数解析", () => {
+  const policy = policyMod.DEFAULT_CAPTURE_POLICY;
+  // 默认允许 eth0 + 443
+  assert.equal(
+    policyMod.validateCaptureRequest(
+      { iface: "eth0", proto: "tcp", port: 443, durationSec: 60 },
+      policy,
+    ),
+    null,
+  );
+  // 接口不在策略内
+  assert.match(
+    policyMod.validateCaptureRequest({ iface: "lo", proto: "tcp", port: 443, durationSec: 60 }, policy) ?? "",
+    /接口 lo 不在抓包策略/,
+  );
+  // 端口不在策略内
+  assert.match(
+    policyMod.validateCaptureRequest({ iface: "eth0", proto: "tcp", port: 3306, durationSec: 60 }, policy) ?? "",
+    /端口 3306 不在抓包策略/,
+  );
+  // 策略要求指定端口
+  assert.match(
+    policyMod.validateCaptureRequest({ iface: "eth0", proto: "tcp", durationSec: 60 }, policy) ?? "",
+    /要求指定端口/,
+  );
+  // 时长超上限
+  assert.match(
+    policyMod.validateCaptureRequest({ iface: "eth0", proto: "tcp", port: 443, durationSec: 999 }, policy) ?? "",
+    /超过策略上限/,
+  );
+  // 主机白名单为空时不限制主机；非空时必须命中
+  const hostPolicy = { ...policy, allowedHosts: ["203.0.113.9"] };
+  assert.match(
+    policyMod.validateCaptureRequest({ iface: "eth0", proto: "tcp", port: 443, durationSec: 60 }, hostPolicy) ?? "",
+    /要求指定主机/,
+  );
+  assert.equal(
+    policyMod.validateCaptureRequest(
+      { iface: "eth0", proto: "tcp", port: 443, host: "203.0.113.9", durationSec: 60 },
+      hostPolicy,
+    ),
+    null,
+  );
+
+  assert.equal(policyMod.buildCaptureFilter({ proto: "tcp", port: 443 }), "tcp and port 443");
+  assert.equal(
+    policyMod.buildCaptureFilter({ proto: "tcp", host: "203.0.113.9", port: 443 }),
+    "tcp and host 203.0.113.9 and port 443",
+  );
+  assert.equal(policyMod.buildCaptureFilter({ proto: "icmp" }), "icmp");
+
+  const parsed = policyMod.policyFromArgs({
+    interfaces: "eth0, lo",
+    ports: "22, 443,443",
+    hosts: "",
+    maxDurationSec: 90,
+    maxPacketsCap: 1000,
+  });
+  assert.equal(typeof parsed, "object");
+  if (typeof parsed !== "string") {
+    assert.deepEqual(parsed.interfaces, ["eth0", "lo"]);
+    assert.deepEqual(parsed.ports, [22, 443]);
+    assert.deepEqual(parsed.allowedHosts, []);
+    assert.equal(parsed.maxDurationSec, 90);
+    assert.equal(parsed.snaplen, 0);
+  }
+  assert.equal(typeof policyMod.policyFromArgs({ interfaces: "any", ports: "", maxDurationSec: 60, maxPacketsCap: 10 }), "string");
 });
 
 test("抓包 id 校验与生成", () => {

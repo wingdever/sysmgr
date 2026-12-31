@@ -1,6 +1,13 @@
 import { isIP } from "node:net";
 import { config } from "../../core/config.ts";
 import { isValidUnitName } from "../../core/exec.ts";
+import {
+  CAPTURE_PROTOCOLS,
+  policyFromArgs,
+  readCapturePolicy,
+  validateCaptureRequest,
+  type CaptureProto,
+} from "../network/capture-policy.ts";
 import { credentialTargets } from "../security/targets.ts";
 
 /**
@@ -72,14 +79,15 @@ export const ACTIONS: readonly ActionDef[] = [
     factKinds: ["security.updates"],
   },
 
-  // 按规则抓取流量并存为 pcap（高风险：可能包含敏感载荷，需设备批准签名）
+  // 按规则抓取流量并存为 pcap：在抓包策略允许的范围内属于普通操作（auto）；
+  // 扩大可抓内容（改策略）才是需要设备签名批准的高风险动作。
   {
     id: "network.startCapture",
-    tier: "approval",
+    tier: "auto",
     executor: "helper",
-    description: "按 BPF 规则抓取指定接口流量并存为 pcap（限时长）",
-    args: { id: "string", iface: "string", filter: "string", durationSec: "number", maxPackets: "number" },
-    optionalArgs: ["filter", "maxPackets"],
+    description: "在抓包策略允许范围内按规则抓取流量并存为 pcap（限时长/包数）",
+    args: { id: "string", iface: "string", proto: "string", host: "string", port: "number", durationSec: "number", maxPackets: "number" },
+    optionalArgs: ["host", "port", "maxPackets"],
     factKinds: ["network.listener", "security.loginFailure"],
   },
   {
@@ -88,6 +96,22 @@ export const ACTIONS: readonly ActionDef[] = [
     executor: "helper",
     description: "停止正在进行的抓包",
     args: { id: "string" },
+    factKinds: ["network.listener", "security.loginFailure"],
+  },
+  {
+    id: "network.setCapturePolicy",
+    tier: "approval",
+    executor: "helper",
+    description: "修改抓包策略（可抓的接口/端口/主机/时长/包数/截断长度；扩大抓包范围需设备签名批准）",
+    args: {
+      interfaces: "string",
+      ports: "string",
+      hosts: "string",
+      maxDurationSec: "number",
+      maxPacketsCap: "number",
+      snaplen: "number",
+    },
+    optionalArgs: ["hosts", "snaplen"],
     factKinds: ["network.listener", "security.loginFailure"],
   },
 
@@ -201,28 +225,48 @@ function validateSemantics(action: string, args: Record<string, unknown>): ArgsV
     if (!allowed) return { ok: false, error: `路径不在凭据白名单内：${path}` };
     return { ok: true, args };
   }
+  if (action === "network.setCapturePolicy") {
+    const parsed = policyFromArgs(args);
+    if (typeof parsed === "string") return { ok: false, error: parsed };
+    return { ok: true, args };
+  }
   if (action === "network.startCapture" || action === "network.stopCapture") {
     const id = args.id as string;
     if (!/^[a-z0-9][a-z0-9-]{5,63}$/.test(id)) return { ok: false, error: `非法抓包 id：${id}` };
     if (action === "network.stopCapture") return { ok: true, args };
     const iface = args.iface as string;
     if (!/^[A-Za-z0-9_.:-]{1,32}$/.test(iface)) return { ok: false, error: `非法接口名：${iface}` };
-    const filter = args.filter;
-    if (filter !== undefined) {
-      if (typeof filter !== "string" || filter.length > 300 || !/^[A-Za-z0-9 .,:/()[\]<>!=&|_+\-*]*$/.test(filter)) {
-        return { ok: false, error: "filter 含非法字符或过长（≤300）" };
-      }
+    const proto = args.proto as string;
+    if (!(CAPTURE_PROTOCOLS as readonly string[]).includes(proto)) {
+      return { ok: false, error: `proto 必须是 ${CAPTURE_PROTOCOLS.join(" / ")} 之一` };
+    }
+    const host = args.host as string | undefined;
+    if (host !== undefined && isIP(host) === 0) return { ok: false, error: `非法主机地址：${host}` };
+    const port = args.port as number | undefined;
+    if (port !== undefined && (!Number.isInteger(port) || port < 1 || port > 65535)) {
+      return { ok: false, error: "port 必须是 1..65535 的整数" };
     }
     const duration = args.durationSec as number;
     if (!Number.isInteger(duration) || duration < 1 || duration > 900) {
       return { ok: false, error: "durationSec 必须是 1..900 的整数" };
     }
-    const maxPackets = args.maxPackets;
-    if (maxPackets !== undefined) {
-      if (typeof maxPackets !== "number" || !Number.isInteger(maxPackets) || maxPackets < 1 || maxPackets > 200000) {
-        return { ok: false, error: "maxPackets 必须是 1..200000 的整数" };
-      }
+    const maxPackets = args.maxPackets as number | undefined;
+    if (maxPackets !== undefined && (!Number.isInteger(maxPackets) || maxPackets < 1 || maxPackets > 200000)) {
+      return { ok: false, error: "maxPackets 必须是 1..200000 的整数" };
     }
+    const policy = readCapturePolicy(config.captureDir);
+    const policyError = validateCaptureRequest(
+      {
+        iface,
+        proto: proto as CaptureProto,
+        host,
+        port,
+        durationSec: duration,
+        maxPackets,
+      },
+      policy,
+    );
+    if (policyError) return { ok: false, error: policyError };
     return { ok: true, args };
   }
   if (action === "network.blockIp" || action === "network.unblockIp") {

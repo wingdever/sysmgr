@@ -4,17 +4,28 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  renameSync,
   statSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
 import { config } from "../core/config.ts";
+import {
+  buildCaptureFilter,
+  policyFilePath,
+  policyFromArgs,
+  readCapturePolicy,
+  validateCaptureRequest,
+  type CaptureProto,
+} from "../modules/network/capture-policy.ts";
 
 /**
  * 抓包相关的特权内部动作（由 root 助手执行）：
- *   network.startCapture / network.stopCapture
+ *   network.startCapture / network.stopCapture / network.setCapturePolicy
  *
+ * 抓包策略（captureDir/policy.json，缺省用内置默认策略）是硬护栏：
+ *   策略允许范围内抓包是普通操作（auto，立即启动）；修改策略是高风险动作（approval）。
  * 不在前台等待 tcpdump 结束：start 立即返回，tcpdump 作为独立进程在后台写 pcap，
  * 用 `timeout -s INT <durationSec>` 兜底到时自动收尾；pid 写入 <id>.pid，供停止与状态判定。
  */
@@ -60,11 +71,23 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 function startCapture(args: Record<string, unknown>): InternalReply {
   const id = String(args.id);
   const iface = String(args.iface);
-  const filter = typeof args.filter === "string" ? args.filter.trim() : "";
+  const proto = String(args.proto) as CaptureProto;
+  const host = typeof args.host === "string" && args.host ? args.host : undefined;
+  const port = typeof args.port === "number" ? args.port : undefined;
   const durationSec = Number(args.durationSec);
-  const maxPackets = typeof args.maxPackets === "number" ? args.maxPackets : null;
 
   ensureCaptureDir();
+  const policy = readCapturePolicy(config.captureDir);
+  // 助手侧独立再校验一次（不信任调用方）
+  const policyError = validateCaptureRequest(
+    { iface, proto, host, port, durationSec, maxPackets: typeof args.maxPackets === "number" ? args.maxPackets : undefined },
+    policy,
+  );
+  if (policyError) return fail(policyError);
+  const maxPackets = typeof args.maxPackets === "number" ? args.maxPackets : policy.maxPacketsCap;
+  const filter = buildCaptureFilter({ proto, host, port });
+  const snaplen = policy.snaplen > 0 ? policy.snaplen : 0;
+
   const pidFile = join(config.captureDir, `${id}.pid`);
   const metaFile = join(config.captureDir, `${id}.json`);
   const file = join(config.captureDir, `${id}.pcap`);
@@ -72,27 +95,19 @@ function startCapture(args: Record<string, unknown>): InternalReply {
   if (existsSync(pidFile)) {
     const oldPid = Number(readFileSync(pidFile, "utf8").trim());
     if (Number.isInteger(oldPid) && pidAlive(oldPid)) return fail("该抓包已在进行中");
+    try {
+      unlinkSync(pidFile);
+    } catch {
+      // 忽略
+    }
   }
   if (existsSync(file)) return fail("同名抓包文件已存在");
 
   const binary = config.tcpdump;
   if (!existsSync(binary)) return fail(`找不到 tcpdump：${binary}`);
 
-  const argv = [
-    "-s",
-    "INT",
-    String(durationSec),
-    binary,
-    "-i",
-    iface,
-    "-s",
-    "0",
-    "-U",
-    "-nn",
-    "-w",
-    file,
-  ];
-  if (maxPackets !== null) argv.push("-c", String(maxPackets));
+  const argv = ["-s", "INT", String(durationSec), binary, "-i", iface, "-s", String(snaplen), "-U", "-nn", "-w", file];
+  argv.push("-c", String(maxPackets));
   if (filter) argv.push(filter);
 
   try {
@@ -101,7 +116,11 @@ function startCapture(args: Record<string, unknown>): InternalReply {
       JSON.stringify({
         id,
         iface,
+        proto,
+        host: host ?? null,
+        port: port ?? null,
         filter,
+        snaplen,
         durationSec,
         maxPackets,
         startedAt: Date.now(),
@@ -125,7 +144,7 @@ function startCapture(args: Record<string, unknown>): InternalReply {
   child.unref();
   if (!child.pid) return fail("启动抓包失败：没有进程 id");
   writeFileSync(pidFile, `${child.pid}\n`, { mode: 0o644 });
-  return ok(JSON.stringify({ id, pid: child.pid, file }));
+  return ok(JSON.stringify({ id, pid: child.pid, file, filter, snaplen, maxPackets, durationSec }));
 }
 
 async function stopCapture(args: Record<string, unknown>): Promise<InternalReply> {
@@ -170,6 +189,21 @@ async function stopCapture(args: Record<string, unknown>): Promise<InternalReply
   return ok(JSON.stringify({ id, stopped: true }));
 }
 
+function setCapturePolicy(args: Record<string, unknown>): InternalReply {
+  ensureCaptureDir();
+  const policy = policyFromArgs(args);
+  if (typeof policy === "string") return fail(policy);
+  const file = policyFilePath(config.captureDir);
+  const tmp = `${file}.tmp`;
+  try {
+    writeFileSync(tmp, `${JSON.stringify(policy, null, 2)}\n`, { mode: 0o644 });
+    renameSync(tmp, file);
+  } catch (error) {
+    return fail(`写入抓包策略失败：${(error as Error).message}`);
+  }
+  return ok(JSON.stringify(policy));
+}
+
 /** 执行内部动作；未知动作返回错误。 */
 export async function runInternalAction(
   action: string,
@@ -177,9 +211,10 @@ export async function runInternalAction(
 ): Promise<InternalReply> {
   if (action === "network.startCapture") return startCapture(args);
   if (action === "network.stopCapture") return stopCapture(args);
+  if (action === "network.setCapturePolicy") return setCapturePolicy(args);
   return fail(`未知内部动作：${action}`);
 }
 
 export function internalActionIds(): string[] {
-  return ["network.startCapture", "network.stopCapture"];
+  return ["network.startCapture", "network.stopCapture", "network.setCapturePolicy"];
 }

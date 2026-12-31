@@ -37,8 +37,9 @@ export const networkModule: Module = {
   actions: [
     { id: "network.ssListening", requiresRoot: true, description: "读取带完整进程归属的监听套接字（只读）" },
     { id: "network.ssTraffic", requiresRoot: true, description: "读取连接与套接字字节统计（只读）" },
-    { id: "network.startCapture", requiresRoot: true, description: "按规则抓取流量存为 pcap（高风险，需设备批准签名）" },
+    { id: "network.startCapture", requiresRoot: true, description: "在抓包策略允许范围内按规则抓取流量存为 pcap（自动白名单）" },
     { id: "network.stopCapture", requiresRoot: true, description: "停止正在进行的抓包（自动白名单）" },
+    { id: "network.setCapturePolicy", requiresRoot: true, description: "修改抓包策略（高风险，需设备批准签名）" },
     { id: "network.ufwStatus", requiresRoot: true, description: "读取 ufw 状态与规则（只读）" },
     { id: "network.nftRuleset", requiresRoot: true, description: "读取 nft 规则集（只读）" },
   ],

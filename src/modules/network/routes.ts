@@ -1,6 +1,8 @@
 import { createReadStream } from "node:fs";
+import { config } from "../../core/config.ts";
 import type { Route } from "../../core/types.ts";
 import * as captures from "./captures.ts";
+import { readCapturePolicy } from "./capture-policy.ts";
 import * as model from "./model.ts";
 import * as store from "./store.ts";
 import { ALLOW_KINDS, type AllowInput, type AllowKind } from "./types.ts";
@@ -61,7 +63,13 @@ export const networkRoutes: readonly Route[] = [
     },
   },
   {
-    // 抓包记录（文件在 captureDir，由助手按已批准提议启动/停止）
+    // 当前抓包策略（硬护栏）；修改策略走 network.setCapturePolicy 提议
+    method: "GET",
+    path: "/api/network/capture-policy",
+    handler: () => ({ body: { policy: readCapturePolicy(config.captureDir) } }),
+  },
+  {
+    // 抓包记录（文件在 captureDir，由助手按策略内规则启动/停止）
     method: "GET",
     path: "/api/network/captures",
     handler: () => ({ body: { items: captures.listCaptures() } }),

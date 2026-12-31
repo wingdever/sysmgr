@@ -94,8 +94,11 @@ const USAGE = `sysmgr-ctl — sysmgr HTTP API 薄 CLI（SYSMGR_URL=${BASE}）
   sysmgr-ctl allow list [--kind k]               放行登记（listener / login / admin_source）
   sysmgr-ctl allow add --kind k --target t [--purpose '...']
   sysmgr-ctl allow delete <id>
-  sysmgr-ctl capture --iface eth0 [--filter 'tcp port 443'] [--duration 60] [--max-packets n]
-                                                 生成一条抓包提议（需设备签名批准后由助手执行）
+  sysmgr-ctl capture --iface eth0 --proto tcp --port 443 [--host ip] [--duration 60] [--max-packets n]
+                                                 在抓包策略允许范围内直接抓包（auto；超出策略会提示改策略）
+  sysmgr-ctl capture-policy show                 查看当前抓包策略
+  sysmgr-ctl capture-policy propose --interfaces eth0 --ports 22,443 [--hosts ''] [--max-duration 120] [--max-packets 50000] [--snaplen 0]
+                                                 提交修改抓包策略的提议（需设备签名批准）
   sysmgr-ctl captures list                       列出抓包记录与状态
   sysmgr-ctl captures stop <id>                  停止正在进行的抓包
   sysmgr-ctl captures delete <id>                删除抓包文件与元数据
@@ -210,21 +213,50 @@ async function main(): Promise<void> {
     const args: Record<string, unknown> = {
       id,
       iface,
+      proto: flags.proto ?? "tcp",
       durationSec: numberFlag(flags, "duration") ?? 60,
     };
-    if (flags.filter) args.filter = flags.filter;
+    if (flags.host) args.host = flags.host;
+    const port = numberFlag(flags, "port");
+    if (port !== undefined) args.port = port;
     const maxPackets = numberFlag(flags, "max-packets");
     if (maxPackets !== undefined) args.maxPackets = maxPackets;
-    const data = await request("POST", "/api/proposals", {
+    const data = await request("POST", "/api/proposals/auto", {
       action: "network.startCapture",
       args,
-      facts: [],
-      analysis: flags.note ?? `抓包：${iface}${flags.filter ? ` 过滤 ${flags.filter}` : ""}，时长 ${args.durationSec}s`,
-      rollback: `删除抓包文件 ${id}.pcap（可停止并删除）`,
-      source: flags.source ?? "cli",
     });
     process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
     return;
+  }
+
+  if (group === "capture-policy") {
+    const sub = rest[0];
+    if (sub === "show") {
+      const data = await request("GET", "/api/network/capture-policy");
+      process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+      return;
+    }
+    if (sub === "propose") {
+      const args: Record<string, unknown> = {
+        interfaces: flags.interfaces ?? "",
+        ports: flags.ports ?? "",
+        maxDurationSec: numberFlag(flags, "max-duration") ?? 120,
+        maxPacketsCap: numberFlag(flags, "max-packets") ?? 50000,
+      };
+      if (flags.hosts !== undefined) args.hosts = flags.hosts;
+      if (flags.snaplen !== undefined) args.snaplen = numberFlag(flags, "snaplen") ?? 0;
+      const data = await request("POST", "/api/proposals", {
+        action: "network.setCapturePolicy",
+        args,
+        facts: [],
+        analysis: flags.note ?? "修改抓包策略",
+        rollback: "重新提交旧策略并批准",
+        source: flags.source ?? "cli",
+      });
+      process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+      return;
+    }
+    throw new Error(`未知 capture-policy 子命令：${sub ?? "(空)"}（支持 show / propose）`);
   }
 
   if (group === "captures") {

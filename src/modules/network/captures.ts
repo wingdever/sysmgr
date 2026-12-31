@@ -13,7 +13,11 @@ import { config } from "../../core/config.ts";
 export interface CaptureMeta {
   id: string;
   iface: string;
-  filter: string;
+  proto?: string;
+  host?: string | null;
+  port?: number | null;
+  filter?: string;
+  snaplen?: number;
   durationSec: number;
   maxPackets: number | null;
   startedAt: number;
