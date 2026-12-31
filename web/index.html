@@ -35,6 +35,76 @@
       <span id="status" class="muted">就绪</span>
     </footer>
 
+    <script>
+      // 登录门：内联脚本，不依赖 app.js 模块；未登录时显示令牌输入，登录成功后 reload。
+      (function () {
+        var gate = document.getElementById("login-gate");
+        var input = document.getElementById("login-token");
+        var btn = document.getElementById("login-btn");
+        var err = document.getElementById("login-error");
+        if (!gate || !input || !btn) return;
+        function showError(text) { if (err) err.textContent = text; }
+        function enter() {
+          if (gate) gate.classList.add("hidden");
+        }
+        function doLogin() {
+          showError("");
+          var token = input.value.trim();
+          if (!token) {
+            showError("请输入访问令牌");
+            input.focus();
+            return;
+          }
+          btn.disabled = true;
+          btn.textContent = "登录中…";
+          fetch("/api/login", {
+            method: "POST",
+            headers: { "content-type": "application/json", accept: "application/json" },
+            body: JSON.stringify({ token: token }),
+          })
+            .then(function (r) {
+              if (r.ok) return { ok: true };
+              return { ok: false, status: r.status };
+            }, function (e) {
+              return { ok: false, error: e };
+            })
+            .then(function (res) {
+              if (!res.ok) {
+                btn.disabled = false;
+                btn.textContent = "登录";
+                showError(res.status === 401 ? "令牌不正确，请核对后重试" : "登录失败，请检查网络后重试");
+                return;
+              }
+              return fetch("/api/auth", { headers: { accept: "application/json" } })
+                .then(function (x) { return x.json(); }, function () { return {}; })
+                .then(function (check) {
+                  if (check && check.authenticated) {
+                    btn.textContent = "登录成功，正在进入…";
+                    window.location.reload();
+                  } else {
+                    btn.disabled = false;
+                    btn.textContent = "登录";
+                    showError("登录成功但浏览器未保存会话，请检查浏览器是否允许 Cookie");
+                  }
+                });
+            });
+        }
+        btn.addEventListener("click", doLogin);
+        input.addEventListener("keydown", function (ev) {
+          if (ev.key === "Enter") doLogin();
+        });
+        fetch("/api/auth", { headers: { accept: "application/json" } })
+          .then(function (r) { return r.json(); })
+          .then(function (data) {
+            if (!data.enabled || data.authenticated) enter();
+            else {
+              gate.classList.remove("hidden");
+              input.focus();
+            }
+          })
+          .catch(function () { enter(); });
+      })();
+    </script>
     <script type="module" src="/app.js"></script>
   </body>
 </html>
