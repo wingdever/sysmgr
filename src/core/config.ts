@@ -71,10 +71,12 @@ export const config = {
   /** 流量历史采样间隔（秒）与保留时长（小时）。 */
   trafficSampleSec: Number(process.env.SYSMGR_TRAFFIC_SAMPLE_SEC ?? 15),
   trafficRetentionHours: Number(process.env.SYSMGR_TRAFFIC_RETENTION_HOURS ?? 168),
-  /** 抓包输出目录（pcap / 元数据 / pid），与助手共用同一路径。 */
-  captureDir:
-    process.env.SYSMGR_CAPTURE_DIR ??
-    join(process.env.SYSMGR_OWNER_HOME ?? homedir(), ".local/share/sysmgr/captures"),
+  /**
+   * 抓包输出目录（pcap / 元数据 / pid / policy.json），与助手共用同一路径。
+   * 放在 /var/lib/sysmgr 下而非用户家目录隐藏目录：Ubuntu 的 tcpdump AppArmor 配置
+   * 明确拒绝写 @{HOME}/.*（含 ~/.local），会 Permission denied。
+   */
+  captureDir: process.env.SYSMGR_CAPTURE_DIR ?? "/var/lib/sysmgr/captures",
   tcpdump: process.env.SYSMGR_TCPDUMP ?? "/usr/bin/tcpdump",
   timeoutBin: process.env.SYSMGR_TIMEOUT ?? "/usr/bin/timeout",
 
