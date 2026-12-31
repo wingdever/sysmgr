@@ -44,7 +44,9 @@ function facts(): CandidateFacts {
     },
     credentials: {
       issues: 1,
-      unitsWithPlainEnv: [],
+      unitsWithPlainEnv: [
+        { file: "/home/agent/.config/systemd/user/agent-host.service", keys: ["AGENT_AUTH_TOKEN"] },
+      ],
       notes: [],
       items: [
         {
@@ -103,6 +105,16 @@ test("确定性候选：公网监听去重、凭据权限、安全更新、失�
   assert.equal(cred.length, 1);
   assert.equal(cred[0]?.suggestedAction?.action, "security.tightenPermissions");
   assert.equal(cred[0]?.suggestedAction?.tier, "auto");
+
+  const plainEnv = byRule("unit-plain-env");
+  assert.equal(plainEnv.length, 1);
+  assert.deepEqual(plainEnv[0]?.facts, [
+    {
+      kind: "security.unit",
+      file: "/home/agent/.config/systemd/user/agent-host.service",
+      keys: ["AGENT_AUTH_TOKEN"],
+    },
+  ]);
 
   const updates = byRule("security-updates");
   assert.equal(updates.length, 1);

@@ -154,9 +154,9 @@ sysmgr/
 │   ├── app.js                导航 + 模块视图动态加载
 │   ├── lib.js                前端共享工具（api/apiSend/el/loadStyle…）
 │   ├── styles.css            共享设计原语
-│   └── modules/              各模块视图（overview/…/services/apps/desktops/unmanaged/unmanaged-services/storage/processes，含各自 .css）
+│   └── modules/              各模块视图（overview/…/services/apps/desktops/unmanaged/unmanaged-services/storage/processes/network/security/proposals）
 ├── tests/                    node:test（core + db + packages(+graph + apt) + services + helper(端到端) + ports + projects + apps + desktops + unmanaged + unmanaged-services + storage + processes + network + security）
-├── deploy/                   sysmgr.service（用户级）+ sysmgr-agent.{socket,service}.in + install-agent.sh
+├── deploy/                   sysmgr.service（用户级）+ sysmgr-agent.{socket,service}.in + install-agent.sh + install-server.sh（服务器一键安装）
 ├── tools/                    运维小工具（不进运行时）：dedupe-hardlink.mjs（内容相同即硬链接，默认 dry-run）
 └── docs/
     ├── architecture.md       架构、模块接口、数据流、路线图

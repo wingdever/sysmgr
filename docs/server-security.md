@@ -4,7 +4,7 @@ sysmgr 在服务器上以同一 core 与模块体系运行，为服务器上的 
 
 ## 1. 部署形态
 
-- 服务器为 Ubuntu 24.04（云主机，4G 内存），运行用户 `agent`；sysmgr 以用户级 systemd 服务运行，只监听 `127.0.0.1`，与 `codebuddy-service`、`agent-host` 同用户。
+- 服务器为 Ubuntu 24.04（云主机，4G 内存），运行用户 `agent`；sysmgr 以用户级 systemd 服务运行，只监听 `127.0.0.1`，与 `codebuddy-service`、`agent-host` 同用户。安装/重装用 `sudo SUDO_USER=agent bash deploy/install-server.sh`（安装用户服务 + 启用批准校验的 root 助手并自检）。
 - 特权助手以 system 级 socket 激活服务运行（root，空闲退出），动作白名单、风险分级与参数约束静态定义在助手侧（`src/modules/proposals/catalog.ts`）。
 - 助手单元的环境变量：
   - `SYSMGR_OWNER_HOME`：被管理用户（`agent`）的家目录，凭据白名单与设备公钥表相对它定位；

@@ -91,6 +91,17 @@ export function candidatesFromFacts(facts: CandidateFacts): Candidate[] {
     });
   }
 
+  // 2b) systemd user unit 含明文密钥类环境变量
+  for (const unit of facts.credentials?.unitsWithPlainEnv ?? []) {
+    out.push({
+      rule: "unit-plain-env",
+      severity: "medium",
+      title: `unit 文件含明文密钥类环境变量：${unit.file}`,
+      facts: [{ kind: "security.unit", file: unit.file, keys: unit.keys }],
+      note: "凭据值写在了 unit 的 Environment= 里；建议迁到 0600 的 EnvironmentFile 或专用的密钥文件。",
+    });
+  }
+
   // 3) sshd 弱配置
   const sshd = facts.sshd;
   if (sshd && sshd.config) {
