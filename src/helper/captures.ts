@@ -106,7 +106,23 @@ function startCapture(args: Record<string, unknown>): InternalReply {
   const binary = config.tcpdump;
   if (!existsSync(binary)) return fail(`找不到 tcpdump：${binary}`);
 
-  const argv = ["-s", "INT", String(durationSec), binary, "-i", iface, "-s", String(snaplen), "-U", "-nn", "-w", file];
+  // -Z root：保持 root 身份写输出文件（tcpdump 默认会降低到 tcpdump 用户，进不了属主 700 的抓包目录）
+  const argv = [
+    "-s",
+    "INT",
+    String(durationSec),
+    binary,
+    "-Z",
+    "root",
+    "-i",
+    iface,
+    "-s",
+    String(snaplen),
+    "-U",
+    "-nn",
+    "-w",
+    file,
+  ];
   argv.push("-c", String(maxPackets));
   if (filter) argv.push(filter);
 
