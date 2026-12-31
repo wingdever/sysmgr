@@ -80,6 +80,39 @@ test("提交提议：只接受 approval 级动作，参数经校验并规范化"
   assert.deepEqual(ok.proposal.args, { unit: "nginx.service" });
   assert.equal(ok.proposal.argsHash, argsHashOf({ unit: "nginx.service" }));
   assert.equal(ok.proposal.facts.length, 1);
+
+  // 原子性：facts 只能引用与动作直接相关的事实
+  const mixed = model.submitProposal(
+    db,
+    {
+      action: "apt.upgrade",
+      args: {},
+      facts: [{ kind: "security.updates" }, { kind: "network.firewall" }],
+    },
+    now,
+  );
+  assert.equal(mixed.ok, false);
+  if (!mixed.ok) assert.match(mixed.error, /只能引用/);
+
+  // 原子性：analysis 只写本动作，过长被拒
+  const tooLong = model.submitProposal(
+    db,
+    { action: "apt.upgrade", args: {}, facts: [{ kind: "security.updates" }], analysis: "x".repeat(2001) },
+    now,
+  );
+  assert.equal(tooLong.ok, false);
+
+  const clean = model.submitProposal(
+    db,
+    {
+      action: "apt.upgrade",
+      args: {},
+      facts: [{ kind: "security.updates", total: 350, security: 224 }],
+      analysis: "224 个安全更新待安装",
+    },
+    now,
+  );
+  assert.equal(clean.ok, true);
 });
 
 test("只增不改：新提替代把旧提议标为 superseded", () => {

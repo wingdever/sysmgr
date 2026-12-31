@@ -77,6 +77,7 @@ sysmgr 在服务器上以同一 core 与模块体系运行，为服务器上的 
 提议是 sysmgr 的领域对象，真值落在 SQLite（`proposal`、`proposal_comment`）。
 
 - **字段**：动作 id、参数（规范化 JSON）、参数哈希、引用的 fact、分析建议、回滚方式、来源、创建 / 过期时间、状态、决定信息、执行结果。
+- **原子性**：一条提议只建议一个原子动作（一个动作 id + 参数）。`facts` 只允许引用与本动作直接相关的事实 kind（如 `apt.upgrade` 仅 `security.updates`、`services.*` 仅 `network.listener` / `security.failedUnit`、`security.tightenPermissions` 仅 `security.credential`）；`analysis` ≤2000 字符，只写本动作的依据与影响，多个问题不混进同一条提议——各自另提或写进审查报告。
 - **状态**：`pending → approved → executed / failed`；`pending → rejected`；另有 `expired`、`superseded`、`rolled_back`。
 - **只增不改**：提议正文不可变。要改参数或换动作就提交新提议，并标 `supersedes` 旧提议，旧提议变 `superseded`。需要并列选择时提交相互替代的多个提议，各自带代价与回滚，用户选一个签。
 - **意见**：任何能读到提议的 agent 可追加意见——支持、反对、补充证据、风险点、执行注意——带作者与时间；只是附件，不改变提议。

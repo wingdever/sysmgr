@@ -3,7 +3,12 @@ import type { DatabaseSync } from "node:sqlite";
 import { argsHashOf, canonicalizeJson, verifyApproval } from "../../core/approval.ts";
 import { config } from "../../core/config.ts";
 import { callAgent } from "../../core/privileged.ts";
-import { getAction, requiresApproval, validateActionArgs } from "./catalog.ts";
+import {
+  getAction,
+  requiresApproval,
+  validateActionArgs,
+  validateProposalFacts,
+} from "./catalog.ts";
 import * as store from "./store.ts";
 import type {
   Proposal,
@@ -34,6 +39,17 @@ export function submitProposal(
   const validated = validateActionArgs(input.action, input.args);
   if (!validated.ok) return { ok: false, error: validated.error };
 
+  const checkedFacts = validateProposalFacts(input.action, input.facts ?? []);
+  if (!checkedFacts.ok) return { ok: false, error: checkedFacts.error };
+
+  const analysis = typeof input.analysis === "string" ? input.analysis.trim() : "";
+  if (analysis.length > 2000) {
+    return {
+      ok: false,
+      error: "analysis 过长（≤2000 字符）：只写本动作的依据与影响，其余问题请写进审查报告或另提提议",
+    };
+  }
+
   let argsJson: string;
   let argsHash: string;
   try {
@@ -47,8 +63,7 @@ export function submitProposal(
     MAX_EXPIRES_SEC,
     Math.max(MIN_EXPIRES_SEC, Math.trunc(input.expiresInSec ?? DEFAULT_EXPIRES_SEC)),
   );
-  const facts = Array.isArray(input.facts) ? input.facts.slice(0, 100) : [];
-  const analysis = typeof input.analysis === "string" ? input.analysis.slice(0, 8000) : "";
+  const facts = checkedFacts.facts;
   const rollback = typeof input.rollback === "string" ? input.rollback.slice(0, 4000) : "";
   const source = typeof input.source === "string" ? input.source.slice(0, 200) : "";
 

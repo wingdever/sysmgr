@@ -21,17 +21,21 @@ export interface ActionDef {
   description: string;
   /** 参数表：字段名 → 类型。只接受这里声明的字段。 */
   args: Record<string, "string" | "number">;
+  /** 与该动作直接相关的事实 kind（提议的 facts 只能引用这些）。 */
+  factKinds: readonly string[];
 }
+
+const SERVICE_FACT_KINDS = ["network.listener", "security.failedUnit"] as const;
 
 export const ACTIONS: readonly ActionDef[] = [
   // systemd 用户/系统单元：重启与清理失败属低风险；启停/禁用/改配置风格操作需批准
-  { id: "services.restart", tier: "auto", description: "重启服务单元", args: { unit: "string" } },
-  { id: "services.reset-failed", tier: "auto", description: "重置失败单元的失败状态", args: { unit: "string" } },
-  { id: "services.start", tier: "approval", description: "启动 systemd 单元", args: { unit: "string" } },
-  { id: "services.stop", tier: "approval", description: "停止 systemd 单元", args: { unit: "string" } },
-  { id: "services.enable", tier: "approval", description: "启用 systemd 单元开机自启", args: { unit: "string" } },
-  { id: "services.disable", tier: "approval", description: "禁用 systemd 单元开机自启", args: { unit: "string" } },
-  { id: "services.reload", tier: "approval", description: "重载 systemd 单元配置", args: { unit: "string" } },
+  { id: "services.restart", tier: "auto", description: "重启服务单元", args: { unit: "string" }, factKinds: SERVICE_FACT_KINDS },
+  { id: "services.reset-failed", tier: "auto", description: "重置失败单元的失败状态", args: { unit: "string" }, factKinds: SERVICE_FACT_KINDS },
+  { id: "services.start", tier: "approval", description: "启动 systemd 单元", args: { unit: "string" }, factKinds: SERVICE_FACT_KINDS },
+  { id: "services.stop", tier: "approval", description: "停止 systemd 单元", args: { unit: "string" }, factKinds: SERVICE_FACT_KINDS },
+  { id: "services.enable", tier: "approval", description: "启用 systemd 单元开机自启", args: { unit: "string" }, factKinds: SERVICE_FACT_KINDS },
+  { id: "services.disable", tier: "approval", description: "禁用 systemd 单元开机自启", args: { unit: "string" }, factKinds: SERVICE_FACT_KINDS },
+  { id: "services.reload", tier: "approval", description: "重载 systemd 单元配置", args: { unit: "string" }, factKinds: SERVICE_FACT_KINDS },
 
   // 凭据文件权限收紧（只收紧、且限于白名单凭据路径）
   {
@@ -39,15 +43,46 @@ export const ACTIONS: readonly ActionDef[] = [
     tier: "auto",
     description: "收紧凭据/密钥路径权限（chmod go-rwx，仅白名单路径）",
     args: { path: "string" },
+    factKinds: ["security.credential"],
   },
 
   // 封禁 / 解封单个源 IP（仅限单个 IP，不接受网段）
-  { id: "network.blockIp", tier: "auto", description: "封禁单个源 IP（iptables/ip6tables 插入 DROP）", args: { ip: "string" } },
-  { id: "network.unblockIp", tier: "auto", description: "解封单个源 IP（移除对应 DROP 规则）", args: { ip: "string" } },
+  { id: "network.blockIp", tier: "auto", description: "封禁单个源 IP（iptables/ip6tables 插入 DROP）", args: { ip: "string" }, factKinds: ["security.loginFailure"] },
+  { id: "network.unblockIp", tier: "auto", description: "解封单个源 IP（移除对应 DROP 规则）", args: { ip: "string" }, factKinds: ["security.loginFailure"] },
 
   // 软件更新（高风险：会改动系统软件包）
-  { id: "apt.upgrade", tier: "approval", description: "升级全部待更新软件包（apt-get -y upgrade）", args: {} },
+  { id: "apt.upgrade", tier: "approval", description: "升级全部待更新软件包（apt-get -y upgrade）", args: {}, factKinds: ["security.updates"] },
 ];
+
+export type ProposalFactsValidation = { ok: true; facts: unknown[] } | { ok: false; error: string };
+
+/**
+ * 提议的原子性约束：一条提议只建议一个原子动作，
+ * facts 只允许引用与该动作直接相关的事实 kind，避免把多个问题混进同一条提议。
+ */
+export function validateProposalFacts(action: string, facts: unknown): ProposalFactsValidation {
+  const def = getAction(action);
+  if (!def) return { ok: false, error: `未登记的动作：${action}` };
+  if (!Array.isArray(facts)) return { ok: false, error: "facts 必须是数组" };
+  if (facts.length > 20) return { ok: false, error: "facts 过多（≤20 条）" };
+  const allowed = def.factKinds;
+  for (const fact of facts) {
+    if (typeof fact !== "object" || fact === null || Array.isArray(fact)) {
+      return { ok: false, error: "facts 的每一项必须是带 kind 的事实对象" };
+    }
+    const kind = (fact as Record<string, unknown>).kind;
+    if (typeof kind !== "string" || !kind) {
+      return { ok: false, error: "facts 的每一项必须带 kind 字段" };
+    }
+    if (!allowed.includes(kind)) {
+      return {
+        ok: false,
+        error: `提议只建议一个原子操作：${action} 的 facts 只能引用 ${allowed.join(" / ")}，不接受 ${kind}`,
+      };
+    }
+  }
+  return { ok: true, facts };
+}
 
 /** 只列出 approval 级动作清单（供候选与提示）。 */
 export function approvalActions(): readonly ActionDef[] {
