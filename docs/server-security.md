@@ -131,7 +131,7 @@ sysmgr 在服务器上以同一 core 与模块体系运行，为服务器上的 
 - **sysmgr**：事实采集、确定性候选、提议存储与流转、受控执行。
 - **codebuddy**：`server-audit` 读事实、做归因与优先级、写分析与建议，经 CLI / HTTP 提交提议与意见；审查报告留在 `codebuddy-service` 报告历史，提议进 sysmgr。
 - **agent-host 与手机**：经同设备渠道拉取提议、追加意见、转交签名决定。
-- **接口**：HTTP API（`/api/network/*`、`/api/security/*`、`/api/proposals/*`，含执行者用的 `POST /api/proposals/:id/run`、`/finish`、`/progress`、`/interrupt`、`/resume`、`/revoke`）加薄 CLI `sysmgr-ctl`（`facts security|network`、`candidates`、`auto`、`allow list|add|delete`、`proposals actions|list|get|submit|comment|decide|run|finish|progress|interrupt|resume|revoke`）；另有零依赖 stdio MCP 薄壳 `src/mcp.ts`（工具 `sysmgr_facts`、`sysmgr_candidates`、`sysmgr_actions`、`sysmgr_proposals_list|get|submit|comment|decide`、`sysmgr_auto`），只做协议适配与转发，所有能力仍走同一 HTTP 路由。
+- **接口**：HTTP API（`/api/network/*`、`/api/security/*`、`/api/proposals/*`，含执行者用的 `POST /api/proposals/:id/run`、`/finish`、`/progress`、`/interrupt`、`/resume`、`/revoke`；以及 `/api/filewatch/*`、`/api/memory/*`、`/api/resources/*`）加薄 CLI `sysmgr-ctl`（`facts security|network`、`candidates`、`auto`、`allow`、`traffic-history`、`capture`、`captures`、`memory`、`memory-history`、`heavy`、`audit`、`audits`、`audit-doc`、`filewatch`、`proposals actions|list|get|submit|comment|decide|run|finish|progress|interrupt|resume|revoke`）；另有零依赖 stdio MCP 薄壳 `src/mcp.ts`（工具 `sysmgr_facts`、`sysmgr_candidates`、`sysmgr_actions`、`sysmgr_proposals_list|get|submit|comment|decide`、`sysmgr_auto`），只做协议适配与转发，所有能力仍走同一 HTTP 路由。
 
 ## 7. 自托管 Web 页面
 
@@ -145,6 +145,6 @@ sysmgr 在服务器上以同一 core 与模块体系运行，为服务器上的 
 
 ## 8. 待定
 
-- `mobile-agent` 侧用设备密钥对批准载荷签名的实现与真机联调（规范已在 agent-specs v2 成文）。
-- 其余高风险动作（sshd、防火墙策略、软件更新、nginx/TLS、设备授权）的执行器。
+- 其余高风险动作（sshd 配置、防火墙策略、nginx/TLS 配置、设备授权撤销）的执行器。
 - 提议的细分编辑与多方案 UI 呈现留待实际使用中调整。
+- 手机端提议列表/进度需手动刷新（尚无推送/自动轮询）。

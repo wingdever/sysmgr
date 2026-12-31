@@ -233,6 +233,6 @@ pacman / du / journalctl …（只读）
 - `storage`（**已完成**：磁盘/分区/挂载/目录占用，全只读；**不做** SMART——那要 root）、
   `unmanaged-services`（**已完成**：`~/Service` 下的未托管服务，全只读、只观察不启停）、
   `processes`（**已完成**：本机进程，全只读、只观察不结束）、
-  `network`（接口/端口/防火墙）、
+  `network`、`security`、`proposals`、`filewatch`、`memory`、`resources`（**已完成**，详见 README）、
   `journal`（日志）、`hardware`（温度/风扇）——按**这台机器真实的痛点**排序。
 - 是否提供 **web 终端**：威力大、**留到最后**再评估（安全类措施当前不在范围内）。

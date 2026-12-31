@@ -3,7 +3,7 @@
 -- 设计见 docs/server-security.md：
 --   * traffic_sample：按固定间隔记录每个网络接口的累计字节与差分速率（bps）。
 --   * 这是可重建的观测历史（不是用户知识），按保留期滚动清理。
---   * 抓包文件与元数据存在文件系统（~/.local/share/sysmgr/captures/），不入库。
+--   * 抓包文件与元数据存在文件系统（/var/lib/sysmgr/captures/），不入库。
 
 CREATE TABLE traffic_sample (
   id         INTEGER PRIMARY KEY,

@@ -83,8 +83,11 @@ modules/       功能模块（插件）
   processes/   本机进程（列表 / 进程树 / 详情；只读观察，无表）
   network/     服务器网络事实（监听暴露面 / 防火墙 / nginx 与 TLS；放行登记表 exposure_allow）
   security/    服务器安全事实（sshd / 凭据权限元数据 / 登录摘要 / 更新 / 敏感变更；只读，无表）
-  proposals/   高危动作提议（动作分级 catalog / 提议与意见表 proposal、proposal_comment / 设备签名决定 / 确定性候选）
-  cli.ts       sysmgr-ctl：HTTP API 的薄 CLI（facts / candidates / auto / allow / proposals）
+  proposals/   高危动作提议（动作分级 catalog / 提议与意见表 / 设备签名决定 / 确定性候选）
+  filewatch/   文件系统变更时间线（watch_root / fs_entry / fs_change / fs_scan 表 + 定时快照差分）
+  memory/      内存检查（/proc/meminfo、PSI、Swap、Top 进程；memory_sample 历史表）
+  resources/   资源热点（按 systemd 单元/进程聚合 CPU·内存·端口；resource_audit 表 + 推给 CodeBuddy 写审计文档）
+  cli.ts       sysmgr-ctl：HTTP API 的薄 CLI（facts / candidates / auto / allow / traffic-history / capture(s) / memory / heavy / audit(s) / filewatch / proposals）
   mcp.ts       stdio MCP 薄壳（把同一 HTTP API 包成 MCP 工具，供 agent 挂载）
 helper/        特权执行器（root；unix socket + 白名单动作，socket 激活、空闲退出）
 web/           前端外壳 + 各模块视图（/modules/<id>.js，自带 <id>.css）
@@ -147,9 +150,12 @@ sysmgr/
 │   │   ├── storage/          模块：磁盘/分区/挂载/目录占用（全只读，无表）
 │   │   │   └── index.ts / routes.ts / model.ts（lsblk/findmnt/du 解析）/ types.ts
 │   │   ├── processes/        模块：本机进程（列表/树/详情；全只读，无表）
-│   │   ├── network/          模块：服务器网络事实（监听/防火墙/nginx/TLS + 放行登记）
+│   │   ├── network/          模块：服务器网络事实（监听/防火墙/nginx/TLS + 放行登记 + 流量/历史/抓包）
 │   │   ├── security/         模块：服务器安全事实（sshd/凭据权限/登录/更新/敏感变更）
-│   │   └── proposals/        模块：高危动作提议（动作分级 + 意见 + 设备签名决定）
+│   │   ├── proposals/        模块：高危动作提议（动作分级 + 意见 + 设备签名决定 + 候选）
+│   │   ├── filewatch/        模块：文件变更时间线（快照差分 + 历史 + 根目录管理）
+│   │   ├── memory/           模块：内存检查（meminfo/PSI/Swap/Top 进程/历史曲线）
+│   │   └── resources/        模块：资源热点（单元/进程聚合 + 推送 CodeBuddy 写审计文档）
 │   ├── cli.ts                sysmgr-ctl：HTTP API 的薄 CLI
 │   ├── mcp.ts                stdio MCP 薄壳（转发同一 HTTP API）
 │   │       └── index.ts / routes.ts / model.ts（/proc 解析）/ types.ts
@@ -159,9 +165,9 @@ sysmgr/
 │   ├── app.js                导航 + 模块视图动态加载
 │   ├── lib.js                前端共享工具（api/apiSend/el/loadStyle…）
 │   ├── styles.css            共享设计原语
-│   └── modules/              各模块视图（overview/…/services/apps/desktops/unmanaged/unmanaged-services/storage/processes/network/security/proposals）
+│   └── modules/              各模块视图（overview/…/services/apps/desktops/unmanaged/unmanaged-services/storage/processes/network/security/proposals/filewatch/memory/resources）
 ├── tests/                    node:test（core + db + packages(+graph + apt) + services + helper(端到端) + ports + projects + apps + desktops + unmanaged + unmanaged-services + storage + processes + network + security）
-├── deploy/                   sysmgr.service（用户级）+ sysmgr-agent.{socket,service}.in + install-agent.sh + install-server.sh（服务器一键安装）
+├── deploy/                   sysmgr.service（用户级）+ sysmgr-agent.{socket,service}.in + install-agent.sh + install-server.sh（服务器一键安装）+ nginx-sysmgr.conf（自托管 Web HTTPS 模板）
 ├── tools/                    运维小工具（不进运行时）：dedupe-hardlink.mjs（内容相同即硬链接，默认 dry-run）
 └── docs/
     ├── architecture.md       架构、模块接口、数据流、路线图
