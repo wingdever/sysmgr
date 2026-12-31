@@ -80,8 +80,9 @@ modules/       功能模块（插件）
   processes/   本机进程（列表 / 进程树 / 详情；只读观察，无表）
   network/     服务器网络事实（监听暴露面 / 防火墙 / nginx 与 TLS；放行登记表 exposure_allow）
   security/    服务器安全事实（sshd / 凭据权限元数据 / 登录摘要 / 更新 / 敏感变更；只读，无表）
-  proposals/   高危动作提议（动作分级 catalog / 提议与意见表 proposal、proposal_comment / 设备签名决定）
-  cli.ts       sysmgr-ctl：HTTP API 的薄 CLI（facts / proposals）
+  proposals/   高危动作提议（动作分级 catalog / 提议与意见表 proposal、proposal_comment / 设备签名决定 / 确定性候选）
+  cli.ts       sysmgr-ctl：HTTP API 的薄 CLI（facts / candidates / auto / allow / proposals）
+  mcp.ts       stdio MCP 薄壳（把同一 HTTP API 包成 MCP 工具，供 agent 挂载）
 helper/        特权执行器（root；unix socket + 白名单动作，socket 激活、空闲退出）
 web/           前端外壳 + 各模块视图（/modules/<id>.js，自带 <id>.css）
 ```
@@ -147,6 +148,7 @@ sysmgr/
 │   │   ├── security/         模块：服务器安全事实（sshd/凭据权限/登录/更新/敏感变更）
 │   │   └── proposals/        模块：高危动作提议（动作分级 + 意见 + 设备签名决定）
 │   ├── cli.ts                sysmgr-ctl：HTTP API 的薄 CLI
+│   ├── mcp.ts                stdio MCP 薄壳（转发同一 HTTP API）
 │   │       └── index.ts / routes.ts / model.ts（/proc 解析）/ types.ts
 │   └── helper/               特权执行器（root）：actions.ts（白名单）+ agent.ts（socket 服务）
 ├── web/

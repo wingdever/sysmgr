@@ -96,7 +96,7 @@ sysmgr 在服务器上以同一 core 与模块体系运行，为服务器上的 
 - **sysmgr**：事实采集、确定性候选、提议存储与流转、受控执行。
 - **codebuddy**：`server-audit` 读事实、做归因与优先级、写分析与建议，经 CLI / HTTP 提交提议与意见；审查报告留在 `codebuddy-service` 报告历史，提议进 sysmgr。
 - **agent-host 与手机**：经同设备渠道拉取提议、追加意见、转交签名决定。
-- **接口**：HTTP API（`/api/network/*`、`/api/security/*`、`/api/proposals/*`）加薄 CLI `sysmgr-ctl`（`facts security|network`、`candidates`、`auto`、`proposals actions|list|get|submit|comment|decide`）；MCP 作为可选的薄壳，按跨实现复用需要再加。
+- **接口**：HTTP API（`/api/network/*`、`/api/security/*`、`/api/proposals/*`）加薄 CLI `sysmgr-ctl`（`facts security|network`、`candidates`、`auto`、`allow list|add|delete`、`proposals actions|list|get|submit|comment|decide`）；另有零依赖 stdio MCP 薄壳 `src/mcp.ts`（工具 `sysmgr_facts`、`sysmgr_candidates`、`sysmgr_actions`、`sysmgr_proposals_list|get|submit|comment|decide`、`sysmgr_auto`），只做协议适配与转发，所有能力仍走同一 HTTP 路由。
 
 ## 7. 待定
 

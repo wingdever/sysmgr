@@ -11,9 +11,10 @@ export async function render(panel) {
 async function showList(host) {
   setStatus("加载中…");
   try {
-    const [{ items, total }, actions] = await Promise.all([
+    const [{ items, total }, actions, candidates] = await Promise.all([
       api("/api/proposals?limit=100"),
       api("/api/proposals/actions"),
+      api("/api/proposals/candidates"),
     ]);
     clear(host);
     setStatus("就绪");
@@ -27,6 +28,60 @@ async function showList(host) {
         { label: "失败", value: counts.failed ?? 0 },
       ]),
     );
+
+    // 确定性候选：由事实算出的关注项；auto 可直接执行，approval 可一键提交提议
+    host.append(el("h2", { text: `确定性候选（${candidates.items.length}）` }));
+    if (candidates.items.length === 0) {
+      host.append(el("p", { class: "alert", text: "没有候选。" }));
+    } else {
+      for (const candidate of candidates.items) {
+        const actionLine = candidate.suggestedAction
+          ? `建议动作：${candidate.suggestedAction.action}（${
+              candidate.suggestedAction.tier === "auto" ? "自动执行" : "需要提议与设备签名"
+            }）${JSON.stringify(candidate.suggestedAction.args)}`
+          : "无直接建议动作";
+        const children = [
+          el("div", {}, [
+            el("strong", { text: `[${candidate.severity}] ${candidate.title}` }),
+            el("span", { class: "muted", text: ` · ${candidate.rule}` }),
+          ]),
+          el("div", { class: "muted", text: actionLine }),
+          candidate.note ? el("div", { class: "muted", text: candidate.note }) : null,
+        ];
+        if (candidate.suggestedAction) {
+          const sa = candidate.suggestedAction;
+          const btn = el("button", {
+            class: "btn",
+            text: sa.tier === "auto" ? "执行自动动作" : "提交为提议",
+            onclick: async () => {
+              try {
+                if (sa.tier === "auto") {
+                  if (!confirm(`执行自动动作 ${sa.action} ${JSON.stringify(sa.args)}？`)) return;
+                  const reply = await apiSend("/api/proposals/auto", "POST", { action: sa.action, args: sa.args });
+                  setStatus(reply.ok ? "自动动作已执行" : `执行失败：${reply.error || reply.stderr || "见日志"}`);
+                  await showList(host);
+                } else {
+                  const created = await apiSend("/api/proposals", "POST", {
+                    action: sa.action,
+                    args: sa.args,
+                    facts: candidate.facts,
+                    analysis: `${candidate.title}\n${candidate.note || ""}`.trim(),
+                    rollback: "",
+                    source: `candidate:${candidate.rule}`,
+                  });
+                  await showDetail(host, created.id);
+                }
+              } catch (error) {
+                setStatus(`操作失败：${error.message}`, true);
+              }
+            },
+          });
+          children.push(el("div", {}, [btn]));
+        }
+        host.append(el("div", { class: "card" }, children));
+      }
+    }
+
     host.append(el("p", { class: "muted", text: "提交提议请用 sysmgr-ctl 或 POST /api/proposals；这里查看、讨论与粘贴签名决定。" }));
 
     if (items.length === 0) {

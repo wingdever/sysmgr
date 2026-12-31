@@ -91,6 +91,9 @@ const USAGE = `sysmgr-ctl — sysmgr HTTP API 薄 CLI（SYSMGR_URL=${BASE}）
   sysmgr-ctl facts [security|network]            安全 / 网络结构化事实（默认 security）
   sysmgr-ctl candidates                          确定性候选（由事实算出的关注项）
   sysmgr-ctl auto --action a --args '{}'         执行低风险自动动作（tier = auto）
+  sysmgr-ctl allow list [--kind k]               放行登记（listener / login / admin_source）
+  sysmgr-ctl allow add --kind k --target t [--purpose '...']
+  sysmgr-ctl allow delete <id>
   sysmgr-ctl proposals actions                   动作清单与风险分级
   sysmgr-ctl proposals list [--status s] [--limit n]
   sysmgr-ctl proposals get <id>
@@ -142,6 +145,37 @@ async function main(): Promise<void> {
     const data = await request("POST", "/api/proposals/auto", { action, args });
     process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
     return;
+  }
+
+  if (group === "allow") {
+    const sub = rest[0];
+    if (sub === "list") {
+      const params = new URLSearchParams();
+      if (flags.kind) params.set("kind", flags.kind);
+      const qs = params.toString();
+      const data = await request("GET", `/api/network/allowlist${qs ? `?${qs}` : ""}`);
+      process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+      return;
+    }
+    if (sub === "add") {
+      if (!flags.kind) throw new Error("缺少 --kind");
+      if (!flags.target) throw new Error("缺少 --target");
+      const data = await request("POST", "/api/network/allowlist", {
+        kind: flags.kind,
+        target: flags.target,
+        purpose: flags.purpose ?? "",
+      });
+      process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+      return;
+    }
+    if (sub === "delete" || sub === "del") {
+      const id = rest[1];
+      if (!id) throw new Error("缺少登记 id");
+      const data = await request("DELETE", `/api/network/allowlist/${encodeURIComponent(id)}`);
+      process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+      return;
+    }
+    throw new Error(`未知 allow 子命令：${sub ?? "(空)"}（支持 list / add / delete）`);
   }
 
   if (group === "proposals") {
