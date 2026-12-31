@@ -47,13 +47,13 @@ const SERVICE_FACT_KINDS = ["network.listener", "security.failedUnit"] as const;
 
 export const ACTIONS: readonly ActionDef[] = [
   // systemd 用户/系统单元：重启与清理失败属低风险；启停/禁用/改配置风格操作需批准
-  { id: "services.restart", tier: "auto", executor: "helper", description: "重启服务单元", args: { unit: "string" }, factKinds: SERVICE_FACT_KINDS },
-  { id: "services.reset-failed", tier: "auto", executor: "helper", description: "重置失败单元的失败状态", args: { unit: "string" }, factKinds: SERVICE_FACT_KINDS },
-  { id: "services.start", tier: "approval", executor: "helper", description: "启动 systemd 单元", args: { unit: "string" }, factKinds: SERVICE_FACT_KINDS },
-  { id: "services.stop", tier: "approval", executor: "helper", description: "停止 systemd 单元", args: { unit: "string" }, factKinds: SERVICE_FACT_KINDS },
-  { id: "services.enable", tier: "approval", executor: "helper", description: "启用 systemd 单元开机自启", args: { unit: "string" }, factKinds: SERVICE_FACT_KINDS },
-  { id: "services.disable", tier: "approval", executor: "helper", description: "禁用 systemd 单元开机自启", args: { unit: "string" }, factKinds: SERVICE_FACT_KINDS },
-  { id: "services.reload", tier: "approval", executor: "helper", description: "重载 systemd 单元配置", args: { unit: "string" }, factKinds: SERVICE_FACT_KINDS },
+  { id: "services.restart", tier: "auto", executor: "helper", description: "重启服务单元", args: { unit: "string", scope: "string" }, optionalArgs: ["scope"], factKinds: SERVICE_FACT_KINDS },
+  { id: "services.reset-failed", tier: "auto", executor: "helper", description: "重置失败单元的失败状态", args: { unit: "string", scope: "string" }, optionalArgs: ["scope"], factKinds: SERVICE_FACT_KINDS },
+  { id: "services.start", tier: "approval", executor: "helper", description: "启动 systemd 单元", args: { unit: "string", scope: "string" }, optionalArgs: ["scope"], factKinds: SERVICE_FACT_KINDS },
+  { id: "services.stop", tier: "approval", executor: "helper", description: "停止 systemd 单元", args: { unit: "string", scope: "string" }, optionalArgs: ["scope"], factKinds: SERVICE_FACT_KINDS },
+  { id: "services.enable", tier: "approval", executor: "helper", description: "启用 systemd 单元开机自启", args: { unit: "string", scope: "string" }, optionalArgs: ["scope"], factKinds: SERVICE_FACT_KINDS },
+  { id: "services.disable", tier: "approval", executor: "helper", description: "禁用 systemd 单元开机自启", args: { unit: "string", scope: "string" }, optionalArgs: ["scope"], factKinds: SERVICE_FACT_KINDS },
+  { id: "services.reload", tier: "approval", executor: "helper", description: "重载 systemd 单元配置", args: { unit: "string", scope: "string" }, optionalArgs: ["scope"], factKinds: SERVICE_FACT_KINDS },
 
   // 凭据文件权限收紧（只收紧、且限于白名单凭据路径）
   {
@@ -188,6 +188,18 @@ export function validateActionArgs(action: string, rawArgs: unknown): ArgsValida
   }
   const out: Record<string, unknown> = {};
   const isServiceAction = action.startsWith("services.");
+  if (isServiceAction) {
+    const scope = args.scope;
+    if (scope !== undefined) {
+      if (scope !== "system" && scope !== "root-user") {
+        return { ok: false, error: `scope 必须是 system / root-user 之一` };
+      }
+      const approvalVerbs = ["services.start", "services.stop", "services.enable", "services.disable", "services.reload"];
+      if (scope === "root-user" && !approvalVerbs.includes(action)) {
+        return { ok: false, error: "scope=root-user 仅允许 approval 级动作（start/stop/enable/disable/reload）" };
+      }
+    }
+  }
   const optional = new Set(def.optionalArgs ?? []);
   for (const [key, type] of Object.entries(def.args)) {
     const value = args[key];

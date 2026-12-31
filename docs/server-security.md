@@ -88,6 +88,8 @@ sysmgr 在服务器上以同一 core 与模块体系运行，为服务器上的 
 | `services.enable` | `unit` | helper | 启用开机自启 |
 | `services.disable` | `unit` | helper | 禁用开机自启 |
 | `services.reload` | `unit` | helper | 重载单元配置 |
+
+- `services.*` 还接受可选参数 `scope`：缺省/`system` 操作系统级单元（root 助手执行 `systemctl`）；`root-user` 操作 **root 的用户级 systemd 实例**（助手以 `systemctl --user` + `XDG_RUNTIME_DIR=/run/user/0` 执行，例如 root 名下的 `openclaw-gateway.service`）。`scope=root-user` 仅允许 approval 级动词（start/stop/enable/disable/reload），自动级动作（restart/reset-failed）会被拒绝。
 | `apt.upgrade` | 无 | codebuddy | 升级待更新软件包（复杂操作：批准后移交 CodeBuddy agent，由它调用助手执行 `apt-get -y upgrade` 并做校验/收尾） |
 
 **执行者**：每个动作在清单里声明 `executor`——`helper` 表示批准后由 sysmgr 的 root 特权助手直接执行这个原子动作；`codebuddy` 表示批准后把提议移交给 CodeBuddy agent 执行（经 `codebuddy-service` 的 `POST /assignments` 派工，默认目标实例 `workspace_id 4 / instance 1`，可用 `SYSMGR_CODEBUDDY_URL`、`SYSMGR_CODEBUDDY_TOKEN_FILE`、`SYSMGR_EXECUTOR_WORKSPACE_ID`、`SYSMGR_EXECUTOR_INSTANCE` 覆盖）。

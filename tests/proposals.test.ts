@@ -646,6 +646,35 @@ test("缓冲期：批准后延迟派工，期间可撤销；到期后 dispatchDu
   if (!lateRevoke.ok) assert.equal(lateRevoke.code, "proposal_not_revocable");
 });
 
+test("root 用户级 systemd：仅 approval 动作可用 scope=root-user，命令带 --user 与 /run/user/0 环境", () => {
+  const ok = prepare({
+    action: "services.stop",
+    args: { unit: "openclaw-gateway.service", scope: "root-user" },
+  });
+  assert.equal(typeof ok, "object");
+  const cmd = ok as { argv: string[]; env?: Record<string, string> };
+  assert.deepEqual(cmd.argv, ["--user", "stop", "--no-block", "--no-pager", "--no-ask-password", "openclaw-gateway.service"]);
+  assert.equal(cmd.env?.XDG_RUNTIME_DIR, "/run/user/0");
+
+  // 自动级动作不允许 root-user（避免不经验签重启 root 的服务）
+  const auto = prepare({
+    action: "services.restart",
+    args: { unit: "openclaw-gateway.service", scope: "root-user" },
+  });
+  assert.equal(typeof auto, "string");
+  assert.match(auto as string, /root-user/);
+
+  // 非法 scope
+  assert.equal(
+    typeof prepare({ action: "services.stop", args: { unit: "x.service", scope: "other" } }),
+    "string",
+  );
+
+  // 默认（不传 scope）仍是 system 范围
+  const sys = prepare({ action: "services.stop", args: { unit: "nginx.service" } }) as { argv: string[] };
+  assert.equal(sys.argv[0], "stop");
+});
+
 test("助手内验签：高风险动作需要有效批准签名、单次使用、参数绑定", () => {
   const now = 1_700_000_000_000;
   const dir = mkdtempSync(join(tmpdir(), "sysmgr-approval-"));

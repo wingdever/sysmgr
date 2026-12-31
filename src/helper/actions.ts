@@ -40,7 +40,17 @@ export const HELPER_ACTIONS: Record<string, ActionBuilder> = {
   ...Object.fromEntries(
     SERVICE_VERBS.map((verb): [string, ActionBuilder] => [
       `services.${verb}`,
-      (args) => buildUnitCommand("system", verb, typeof args.unit === "string" ? args.unit : ""),
+      (args) => {
+        const rawScope = args.scope;
+        if (rawScope !== undefined && rawScope !== "system" && rawScope !== "root-user") {
+          return `非法 scope：${String(rawScope)}`;
+        }
+        return buildUnitCommand(
+          rawScope === "root-user" ? "root-user" : "system",
+          verb,
+          typeof args.unit === "string" ? args.unit : "",
+        );
+      },
     ]),
   ),
   // 凭据权限只收紧：chmod go-rwx（路径已由 catalog 限定在凭据白名单内）

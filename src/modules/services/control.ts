@@ -43,11 +43,13 @@ export interface PreparedCommand {
   bin: string;
   argv: string[];
   timeoutMs: number;
+  /** 额外环境变量（root-user 范围操作 root 的用户级 systemd 时使用）。 */
+  env?: Record<string, string>;
 }
 
 /** 构造命令；单元名或动词不合法时返回错误字符串（调用方据此拒绝执行）。 */
 export function buildUnitCommand(
-  scope: ServiceScope,
+  scope: ServiceScope | "root-user",
   verb: string,
   unit: string,
 ): PreparedCommand | string {
@@ -58,9 +60,18 @@ export function buildUnitCommand(
     return `非法单元名：${JSON.stringify(unit)}`;
   }
 
-  const argv = [...(scope === "user" ? ["--user"] : []), verb];
+  const isUser = scope === "user" || scope === "root-user";
+  const argv = [...(isUser ? ["--user"] : []), verb];
   if (JOB_VERBS.includes(verb)) argv.push("--no-block");
   argv.push("--no-pager", "--no-ask-password", unit);
 
-  return { bin: config.systemctl, argv, timeoutMs: 20_000 };
+  const command: PreparedCommand = { bin: config.systemctl, argv, timeoutMs: 20_000 };
+  if (scope === "root-user") {
+    // root 自己的用户级 systemd 实例（如 openclaw-gateway.service）
+    command.env = {
+      XDG_RUNTIME_DIR: "/run/user/0",
+      DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/0/bus",
+    };
+  }
+  return command;
 }

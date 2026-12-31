@@ -85,7 +85,10 @@ async function handleLine(line: string): Promise<AgentReply> {
         ...(reply.error ? { error: reply.error } : {}),
       };
     }
-    const result = await run(prepared.bin, prepared.argv, { timeoutMs: prepared.timeoutMs });
+    const result = await run(prepared.bin, prepared.argv, {
+      timeoutMs: prepared.timeoutMs,
+      ...(prepared.env ? { env: prepared.env } : {}),
+    });
     const elapsed = Date.now() - started;
     log(
       `action=${request.action} args=${JSON.stringify(request.args ?? {})} ` +

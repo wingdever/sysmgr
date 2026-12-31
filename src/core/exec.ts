@@ -12,6 +12,8 @@ export interface RunResult {
 export interface RunOptions {
   timeoutMs?: number;
   maxBuffer?: number;
+  /** 追加/覆盖的环境变量（例如 root 用户级 systemd 需要的 XDG_RUNTIME_DIR）。 */
+  env?: Record<string, string>;
 }
 
 /**
@@ -36,6 +38,7 @@ export function run(
         maxBuffer: opts.maxBuffer ?? 32 * 1024 * 1024,
         encoding: "utf8",
         shell: false,
+        ...(opts.env ? { env: { ...process.env, ...opts.env } } : {}),
       },
       (error, stdout, stderr) => {
         let code = 0;
