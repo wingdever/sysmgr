@@ -95,6 +95,15 @@ export const config = {
   memorySampleSec: Number(process.env.SYSMGR_MEMORY_SAMPLE_SEC ?? 15),
   memoryRetentionHours: Number(process.env.SYSMGR_MEMORY_RETENTION_HOURS ?? 168),
 
+  /** 资源热点：判定「占用较多/活跃量大」的默认阈值；审计文档目录与目标 CodeBuddy 实例。 */
+  heavyMemMb: Number(process.env.SYSMGR_HEAVY_MEM_MB ?? 100),
+  heavyCpuPct: Number(process.env.SYSMGR_HEAVY_CPU_PCT ?? 5),
+  auditDir:
+    process.env.SYSMGR_AUDIT_DIR ??
+    join(process.env.SYSMGR_OWNER_HOME ?? homedir(), ".local/share/sysmgr/audits"),
+  auditWorkspaceId: Number(process.env.SYSMGR_AUDIT_WORKSPACE_ID ?? 4),
+  auditInstance: Number(process.env.SYSMGR_AUDIT_INSTANCE ?? 1),
+
   /** 文件系统变更监控：扫描间隔（秒）、单根最大深度与条目数、哈希上限、变更保留小时。 */
   filewatchScanSec: Number(process.env.SYSMGR_FILEWATCH_SCAN_SEC ?? 60),
   filewatchMaxDepth: Number(process.env.SYSMGR_FILEWATCH_MAX_DEPTH ?? 6),

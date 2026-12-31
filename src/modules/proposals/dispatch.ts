@@ -47,6 +47,35 @@ function codebuddyBase(): string {
   return config.codebuddyUrl.replace(/\/$/, "");
 }
 
+/** 向 codebuddy-service 派发一个普通 Assignment（供资源热点审计等复用）。 */
+export async function sendAssignment(input: {
+  assignmentId: string;
+  prompt: string;
+  workspaceId?: number;
+  instance?: number;
+}): Promise<DispatchOutcome> {
+  const token = readCodebuddyToken();
+  if (!token) return { ok: false, error: "无法读取 codebuddy-service 令牌" };
+  try {
+    const res = await fetch(`${codebuddyBase()}/assignments`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        assignmentId: input.assignmentId,
+        prompt: input.prompt,
+        workspace_id: input.workspaceId ?? config.executorWorkspaceId,
+        instance: input.instance ?? config.executorInstance,
+      }),
+      signal: AbortSignal.timeout(20_000),
+    });
+    const text = await res.text();
+    if (!res.ok) return { ok: false, error: `派工失败（HTTP ${res.status}）：${text.slice(0, 300)}` };
+    return { ok: true, assignmentId: input.assignmentId };
+  } catch (error) {
+    return { ok: false, error: `派工异常：${(error as Error).message}` };
+  }
+}
+
 /** 把已批准的提议移交给 CodeBuddy（codebuddy-service 的 assignments 接口）。 */
 export async function dispatchToCodebuddy(
   proposal: Proposal,

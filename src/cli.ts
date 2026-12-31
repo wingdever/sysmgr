@@ -123,6 +123,10 @@ const USAGE = `sysmgr-ctl — sysmgr HTTP API 薄 CLI（SYSMGR_URL=${BASE}）
   sysmgr-ctl captures delete <id>                删除抓包文件与元数据
   sysmgr-ctl traffic-history [--interface eth0] [--hours 24] [--max-points 240]
                                                  流量历史与疑似尖峰
+  sysmgr-ctl heavy [--mem-mb 100] [--cpu-pct 5]       资源热点：活跃量大/占用多的应用（按单元/进程聚合）
+  sysmgr-ctl audit [--note '...']                     把热点应用推给 CodeBuddy 写识别文档与处理建议
+  sysmgr-ctl audits                                    资源审计记录列表
+  sysmgr-ctl audit-doc <id>                           查看某次审计文档
   sysmgr-ctl memory [--top 15]                        内存检查：meminfo 细分 / PSI / Swap / Top 进程
   sysmgr-ctl memory-history [--hours 24] [--max-points 240]
                                                  内存使用率历史与压力时段
@@ -220,6 +224,39 @@ async function main(): Promise<void> {
       return;
     }
     throw new Error(`未知 allow 子命令：${sub ?? "(空)"}（支持 list / add / delete）`);
+  }
+
+  if (group === "heavy") {
+    const params = new URLSearchParams();
+    if (flags["mem-mb"]) params.set("memMb", flags["mem-mb"]);
+    if (flags["cpu-pct"]) params.set("cpuPct", flags["cpu-pct"]);
+    const qs = params.toString();
+    const data = await request("GET", `/api/resources/heavy${qs ? `?${qs}` : ""}`);
+    process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+    return;
+  }
+
+  if (group === "audit") {
+    const data = await request("POST", "/api/resources/audits", { note: flags.note ?? "" });
+    process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+    return;
+  }
+
+  if (group === "audits") {
+    const data = await request("GET", "/api/resources/audits");
+    process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+    return;
+  }
+
+  if (group === "audit-doc") {
+    const id = rest[0];
+    if (!id) throw new Error("缺少审计记录 id");
+    const data = (await request("GET", `/api/resources/audits/${encodeURIComponent(id)}`)) as {
+      doc?: string | null;
+    };
+    if (typeof data.doc === "string") process.stdout.write(data.doc);
+    else process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+    return;
   }
 
   if (group === "memory") {

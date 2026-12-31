@@ -36,6 +36,11 @@ sysmgr 在服务器上以同一 core 与模块体系运行，为服务器上的 
 - 安全更新计数（apt）；进程与磁盘资源（复用 `processes`、`storage`）。
 - 敏感文件名与近 7 天变更（只给元数据）。
 
+### resources（资源热点与审计文档）
+
+- `GET /api/resources/heavy`（CLI `heavy`）：读 `/proc` 计算每进程瞬时 CPU（两次 ticks 差分，必要时做 ~500ms 短窗口采样），按 systemd 单元（`/proc/<pid>/cgroup`，区分 user/system）或进程名聚合 CPU、RSS、进程数、运行时长、监听端口与代表命令；超过阈值（默认内存 ≥ `SYSMGR_HEAVY_MEM_MB`=100MB 或 CPU ≥ `SYSMGR_HEAVY_CPU_PCT`=5%）标记为热点，并对热点/Top 10 的单元补 `systemctl show` 元数据（描述、active、enabled、fragment 路径）。
+- `POST /api/resources/audits`（CLI `audit`）：把热点快照派工给 CodeBuddy（默认 `codebuddy-manager`，`SYSMGR_AUDIT_WORKSPACE_ID/INSTANCE` 可改），要求它只读调查每个应用、把 Markdown 分析文档写到 `SYSMGR_AUDIT_DIR`（默认 `~/.local/share/sysmgr/audits/`）并给出处理建议（保留/可关闭/降级/观察）；不得自行停止服务，可把 `services.stop/disable` 等建议提交为待审批提议。记录在 `resource_audit` 表；`GET /api/resources/audits`、`/audits/:id`（含文档正文）；Web 有「资源热点」页（热点表、一键推送、查看文档）。
+
 ### memory（内存检查）
 
 - 实时事实 `GET /api/memory/facts`：`/proc/meminfo` 细分（总量/可用/空闲/Buffers/Cached/SReclaimable/Shmem/Slab/PageTables/KernelStack/Dirty/Writeback/Commit/Swap/HugePages）、`/proc/pressure/memory` 的 PSI（some/full 的 avg10/60/300）、按 RSS 排序的 Top 进程（复用 processes 解析）；压力等级 `ok / warn（≥85% 或 PSI some avg10≥10）/ high（≥95% 或 ≥30）`。
