@@ -21,6 +21,8 @@ sysmgr 在服务器上以同一 core 与模块体系运行，为服务器上的 
 - nginx 站点、反代目标与 TLS 证书到期时间。
 - nft / ufw 的规则与状态摘要。
 - 实时流量（`/api/network/traffic`）：各接口 `rx_bytes` / `tx_bytes` 累计与速率（两次采样差分，`/sys/class/net` 读取免 root）；按连接展示 TCP 收发字节（经助手 `network.ssTraffic` 的 root `ss -tuanpiH` 取得，未装助手时仅本用户套接字）。
+- 流量历史（`/api/network/traffic/history`，CLI `traffic-history`）：进程每 `SYSMGR_TRAFFIC_SAMPLE_SEC`（默认 15 秒）把各接口累计与速率写入 `traffic_sample`，按 `SYSMGR_TRAFFIC_RETENTION_HOURS`（默认 168 小时）滚动清理；按接口与时间窗口分桶聚合，返回统计量与疑似尖峰（超过 mean + 2σ 且 > 4×均值且 > 1 kbps）。
+- 按规则抓包（`/api/network/captures*`，CLI `capture` / `captures`）：`network.startCapture`（`approval` 级，需设备签名批准，助手验签后在后台启动带 `timeout` 的 `tcpdump`）按接口 + BPF 过滤 + 时长（1..900 秒，可限包数）写入 `~/.local/share/sysmgr/captures/<id>.pcap` 与 `<id>.json`；`network.stopCapture`（`auto` 级）停止抓包；支持列出、下载 pcap、删除（运行中拒绝删除）。抓包文件是唯一真源，不入库。
 
 ### security
 

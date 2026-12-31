@@ -7,6 +7,13 @@ import { agentAvailable, callAgent } from "../../core/privileged.ts";
 import * as portsModel from "../ports/model.ts";
 import type { PortEntry } from "../ports/types.ts";
 import { listAllow } from "./store.ts";
+import {
+  insertTrafficSamples,
+  pruneTrafficSamples,
+  readTrafficRows,
+  summarizeTraffic,
+  type TrafficHistory,
+} from "./traffic-store.ts";
 import type {
   CertFacts,
   FirewallFacts,
@@ -335,16 +342,29 @@ export function computeInterfaceTraffic(
 
 let lastTrafficSample: { at: number; counters: Array<InterfaceCounter & { operstate: string }> } | null = null;
 
+/** 采样一次接口流量（含与上次采样的差分速率）；不涉及连接查询。 */
+export function sampleInterfaceTraffic(now = Date.now()): {
+  interfaces: InterfaceTraffic[];
+  intervalMs: number | null;
+  first: boolean;
+} {
+  const counters = readInterfaceCounters();
+  const first = lastTrafficSample === null;
+  const dtSec = lastTrafficSample ? (now - lastTrafficSample.at) / 1000 : 0;
+  const interfaces = computeInterfaceTraffic(lastTrafficSample?.counters ?? null, counters, dtSec);
+  const intervalMs = lastTrafficSample ? now - lastTrafficSample.at : null;
+  lastTrafficSample = { at: now, counters };
+  return { interfaces, intervalMs, first };
+}
+
 /** 实时网络流量：接口累计与速率（两次采样差分）+ 连接字节（经助手 root ss 取得）。 */
 export async function trafficFacts(): Promise<TrafficFacts> {
   const notes: string[] = [];
   const now = Date.now();
-  const counters = readInterfaceCounters();
-  const dtSec = lastTrafficSample ? (now - lastTrafficSample.at) / 1000 : 0;
-  const interfaces = computeInterfaceTraffic(lastTrafficSample?.counters ?? null, counters, dtSec);
-  if (!lastTrafficSample) notes.push("首次采样：速率从下一次刷新开始计算");
-  const intervalMs = lastTrafficSample ? now - lastTrafficSample.at : null;
-  lastTrafficSample = { at: now, counters };
+  const sampled = sampleInterfaceTraffic(now);
+  const interfaces = sampled.interfaces;
+  const intervalMs = sampled.intervalMs;
+  if (sampled.first) notes.push("首次采样：速率从下一次刷新开始计算");
 
   let ssOut: string | null = await helperRead("network.ssTraffic");
   if (ssOut === null) {
@@ -362,6 +382,51 @@ export async function trafficFacts(): Promise<TrafficFacts> {
     .slice(0, 50);
 
   return { sampledAt: now, intervalMs, interfaces, connections, notes };
+}
+
+// ---------------------------------------------------------------------------
+// 流量历史（采样落库、滚动清理、按窗口聚合并找尖峰）
+// ---------------------------------------------------------------------------
+
+/** 采一次接口流量并写入历史表；顺带按保留期清理旧采样。返回写入的接口数。 */
+export function recordTrafficSample(
+  db: DatabaseSync,
+  now = Date.now(),
+  opts: { sampleSec?: number; retentionHours?: number } = {},
+): number {
+  const sampled = sampleInterfaceTraffic(now);
+  insertTrafficSamples(db, now, sampled.interfaces);
+  const cutoff = now - Math.max(1, opts.retentionHours ?? config.trafficRetentionHours) * 3600_000;
+  pruneTrafficSamples(db, cutoff);
+  return sampled.interfaces.length;
+}
+
+/** 读取某接口（默认选有数据且非 lo 的接口）最近 hours 小时的聚合历史与疑似尖峰。 */
+export function trafficHistory(
+  db: DatabaseSync,
+  opts: { interface?: string; hours?: number; maxPoints?: number } = {},
+  now = Date.now(),
+): TrafficHistory {
+  const hours = Math.min(24 * 30, Math.max(1, Math.round(opts.hours ?? 24)));
+  const maxPoints = Math.min(2000, Math.max(10, Math.round(opts.maxPoints ?? 240)));
+  let iface = (opts.interface ?? "").trim();
+  if (!iface) {
+    const row = db
+      .prepare(
+        "SELECT interface FROM traffic_sample WHERE interface <> 'lo' ORDER BY sampled_at DESC LIMIT 1",
+      )
+      .get() as { interface?: string } | undefined;
+    iface =
+      row?.interface ??
+      ((db.prepare("SELECT interface FROM traffic_sample ORDER BY sampled_at DESC LIMIT 1").get() as
+        | { interface?: string }
+        | undefined)?.interface ??
+        "");
+  }
+  const since = now - hours * 3600_000;
+  const rows = iface ? readTrafficRows(db, iface, since, now) : [];
+  const summary = summarizeTraffic(rows, maxPoints);
+  return { ...summary, interface: iface, hours };
 }
 
 // ---------------------------------------------------------------------------

@@ -10,6 +10,7 @@ import {
   validateActionArgs,
 } from "../modules/proposals/catalog.ts";
 import { SERVICE_VERBS, buildUnitCommand, type PreparedCommand } from "../modules/services/control.ts";
+import { internalActionIds } from "./captures.ts";
 
 /**
  * 特权助手的**动作白名单**（唯一可信的白名单来源）。
@@ -85,6 +86,15 @@ function fixedRead(bin: string, argv: readonly string[], timeoutMs = 20_000): Ac
   return () => ({ bin, argv: [...argv], timeoutMs });
 }
 
+/** 内部动作（非子进程、由助手进程内执行，如抓包的后台启停）。 */
+export interface InternalCommand {
+  internal: true;
+  action: string;
+  args: Record<string, unknown>;
+}
+
+export type Prepared = PreparedCommand | InternalCommand;
+
 function buildBlockIp(kind: "block" | "unblock", args: Record<string, unknown>): PreparedCommand | string {
   const ip = typeof args.ip === "string" ? args.ip : "";
   const family = isIP(ip);
@@ -102,7 +112,7 @@ export function actionDef(id: string) {
 
 /** 助手认识的全部动作 id。 */
 export function actionIds(): string[] {
-  return Object.keys(HELPER_ACTIONS).sort();
+  return [...new Set([...Object.keys(HELPER_ACTIONS), ...internalActionIds()])].sort();
 }
 
 export interface AgentRequest {
@@ -170,9 +180,10 @@ function ledgerAppend(
  * 校验并准备一条命令。**这是助手的信任边界**：任何输入都从这里过。
  * 返回错误字符串（拒绝执行，形如 `approval_expired: …`）或可直接交给 `execFile` 的命令。
  */
-export function prepare(request: AgentRequest, opts: PrepareOptions = {}): PreparedCommand | string {
+export function prepare(request: AgentRequest, opts: PrepareOptions = {}): Prepared | string {
+  const isInternal = internalActionIds().includes(request.action);
   const builder = HELPER_ACTIONS[request.action];
-  if (!builder) return `未知动作：${request.action}（不在白名单内）`;
+  if (!builder && !isInternal) return `未知动作：${request.action}（不在白名单内）`;
 
   // 动作清单里的可执行动作（申报/提议类）必须通过参数校验；只读事实动作无参数
   const def = getAction(request.action);
@@ -181,6 +192,8 @@ export function prepare(request: AgentRequest, opts: PrepareOptions = {}): Prepa
     const validated = validateActionArgs(request.action, args);
     if (!validated.ok) return validated.error;
     args = validated.args;
+  } else if (isInternal) {
+    return `内部动作未在动作清单登记：${request.action}`;
   }
 
   const enforce =
@@ -215,10 +228,11 @@ export function prepare(request: AgentRequest, opts: PrepareOptions = {}): Prepa
     ledgerAppend(ledgerPath, result.approval.proposalId, result.approval.signature, request.action, now);
   }
 
-  return builder(args);
+  if (isInternal) return { internal: true, action: request.action, args };
+  return builder!(args);
 }
 
 /** 为测试与诊断导出：未知动作 / 违规参数同样被拒。 */
 export function isKnownHelperAction(action: string): boolean {
-  return action in HELPER_ACTIONS;
+  return action in HELPER_ACTIONS || internalActionIds().includes(action);
 }

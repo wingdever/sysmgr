@@ -68,6 +68,16 @@ export const config = {
   /** 批准后到移交执行者之间的缓冲期（秒），期间可撤销批准；0 表示立即移交。 */
   approvalGraceSec: Number(process.env.SYSMGR_APPROVAL_GRACE_SEC ?? 60),
 
+  /** 流量历史采样间隔（秒）与保留时长（小时）。 */
+  trafficSampleSec: Number(process.env.SYSMGR_TRAFFIC_SAMPLE_SEC ?? 15),
+  trafficRetentionHours: Number(process.env.SYSMGR_TRAFFIC_RETENTION_HOURS ?? 168),
+  /** 抓包输出目录（pcap / 元数据 / pid），与助手共用同一路径。 */
+  captureDir:
+    process.env.SYSMGR_CAPTURE_DIR ??
+    join(process.env.SYSMGR_OWNER_HOME ?? homedir(), ".local/share/sysmgr/captures"),
+  tcpdump: process.env.SYSMGR_TCPDUMP ?? "/usr/bin/tcpdump",
+  timeoutBin: process.env.SYSMGR_TIMEOUT ?? "/usr/bin/timeout",
+
   /**
    * 特权助手（root）监听的 unix socket 路径。
    * 系统级写操作经此转发；未安装助手时该路径不存在（见 docs/services.md）。

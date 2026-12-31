@@ -1,4 +1,6 @@
+import { createReadStream } from "node:fs";
 import type { Route } from "../../core/types.ts";
+import * as captures from "./captures.ts";
 import * as model from "./model.ts";
 import * as store from "./store.ts";
 import { ALLOW_KINDS, type AllowInput, type AllowKind } from "./types.ts";
@@ -40,6 +42,70 @@ export const networkRoutes: readonly Route[] = [
     handler: async (ctx) => {
       const { entries, exposed, unlisted } = await model.listListeners(ctx.db);
       return { body: { total: entries.length, exposed, unlisted, entries } };
+    },
+  },
+  {
+    // 流量历史：按窗口聚合 + 疑似尖峰
+    method: "GET",
+    path: "/api/network/traffic/history",
+    handler: (ctx) => {
+      const params = ctx.url.searchParams;
+      const hours = Number(params.get("hours") ?? 24);
+      const maxPoints = Number(params.get("maxPoints") ?? 240);
+      const history = model.trafficHistory(ctx.db, {
+        interface: params.get("interface") ?? undefined,
+        hours: Number.isFinite(hours) ? hours : 24,
+        maxPoints: Number.isFinite(maxPoints) ? maxPoints : 240,
+      });
+      return { body: history };
+    },
+  },
+  {
+    // 抓包记录（文件在 captureDir，由助手按已批准提议启动/停止）
+    method: "GET",
+    path: "/api/network/captures",
+    handler: () => ({ body: { items: captures.listCaptures() } }),
+  },
+  {
+    method: "GET",
+    path: "/api/network/captures/:id",
+    handler: (ctx) => {
+      const id = String(ctx.params.id ?? "");
+      const item = captures.listCaptures().find((entry) => entry.id === id);
+      if (!item) return { status: 404, body: { error: "抓包记录不存在" } };
+      return { body: item };
+    },
+  },
+  {
+    method: "GET",
+    path: "/api/network/captures/:id/download",
+    handler: async (ctx) => {
+      const id = String(ctx.params.id ?? "");
+      const file = captures.captureFile(id);
+      if (!file) return { status: 404, body: { error: "抓包文件不存在" } };
+      const stream = createReadStream(file);
+      ctx.res.writeHead(200, {
+        "content-type": "application/vnd.tcpdump.pcap",
+        "content-disposition": `attachment; filename="${id}.pcap"`,
+        "cache-control": "no-store",
+      });
+      await new Promise<void>((resolve, reject) => {
+        stream.on("error", reject);
+        ctx.res.on("finish", resolve);
+        ctx.res.on("close", resolve);
+        stream.pipe(ctx.res);
+      });
+      return { body: null };
+    },
+  },
+  {
+    method: "DELETE",
+    path: "/api/network/captures/:id",
+    handler: (ctx) => {
+      const id = String(ctx.params.id ?? "");
+      const result = captures.deleteCapture(id);
+      if (!result.ok) return { status: 400, body: { error: result.error } };
+      return { body: { ok: true } };
     },
   },
   {

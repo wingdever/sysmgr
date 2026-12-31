@@ -3,6 +3,7 @@ import { config } from "./core/config.ts";
 import { migrate, openDatabase } from "./core/db.ts";
 import { startServer } from "./core/server.ts";
 import { dispatchDueProposals } from "./modules/proposals/model.ts";
+import { recordTrafficSample } from "./modules/network/model.ts";
 
 // 打开数据库并应用迁移（幂等）。
 const db = openDatabase(config.dbPath);
@@ -27,3 +28,13 @@ const tick = () => {
 };
 tick();
 setInterval(tick, DISPATCH_INTERVAL_MS);
+
+// 网络流量历史采样：按固定间隔写入 traffic_sample（按保留期滚动清理）。
+const SAMPLE_INTERVAL_MS = Math.max(5, config.trafficSampleSec) * 1000;
+setInterval(() => {
+  try {
+    recordTrafficSample(db);
+  } catch (error) {
+    console.error(`流量采样失败：${error instanceof Error ? error.message : String(error)}`);
+  }
+}, SAMPLE_INTERVAL_MS);

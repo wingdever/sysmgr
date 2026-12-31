@@ -28,6 +28,8 @@ export interface ActionDef {
   description: string;
   /** 参数表：字段名 → 类型。只接受这里声明的字段。 */
   args: Record<string, "string" | "number">;
+  /** 可省略的参数名（不在 args 里的视为必填）。 */
+  optionalArgs?: readonly string[];
   /** 与该动作直接相关的事实 kind（提议的 facts 只能引用这些）。 */
   factKinds: readonly string[];
   /** 批准后的执行者。 */
@@ -68,6 +70,25 @@ export const ACTIONS: readonly ActionDef[] = [
     description: "刷新软件包索引（apt-get update）",
     args: {},
     factKinds: ["security.updates"],
+  },
+
+  // 按规则抓取流量并存为 pcap（高风险：可能包含敏感载荷，需设备批准签名）
+  {
+    id: "network.startCapture",
+    tier: "approval",
+    executor: "helper",
+    description: "按 BPF 规则抓取指定接口流量并存为 pcap（限时长）",
+    args: { id: "string", iface: "string", filter: "string", durationSec: "number", maxPackets: "number" },
+    optionalArgs: ["filter", "maxPackets"],
+    factKinds: ["network.listener", "security.loginFailure"],
+  },
+  {
+    id: "network.stopCapture",
+    tier: "auto",
+    executor: "helper",
+    description: "停止正在进行的抓包",
+    args: { id: "string" },
+    factKinds: ["network.listener", "security.loginFailure"],
   },
 
   // 软件更新（高风险且复杂：授权后移交 CodeBuddy agent 执行，含升级、校验与必要时收尾）
@@ -143,9 +164,11 @@ export function validateActionArgs(action: string, rawArgs: unknown): ArgsValida
   }
   const out: Record<string, unknown> = {};
   const isServiceAction = action.startsWith("services.");
+  const optional = new Set(def.optionalArgs ?? []);
   for (const [key, type] of Object.entries(def.args)) {
     const value = args[key];
     if (value === undefined) {
+      if (optional.has(key)) continue;
       if (key === "unit" && isServiceAction) {
         return { ok: false, error: "非法单元名：缺少 unit 参数" };
       }
@@ -176,6 +199,30 @@ function validateSemantics(action: string, args: Record<string, unknown>): ArgsV
     const path = args.path as string;
     const allowed = credentialTargets(config.ownerHome).some((target) => target.path === path);
     if (!allowed) return { ok: false, error: `路径不在凭据白名单内：${path}` };
+    return { ok: true, args };
+  }
+  if (action === "network.startCapture" || action === "network.stopCapture") {
+    const id = args.id as string;
+    if (!/^[a-z0-9][a-z0-9-]{5,63}$/.test(id)) return { ok: false, error: `非法抓包 id：${id}` };
+    if (action === "network.stopCapture") return { ok: true, args };
+    const iface = args.iface as string;
+    if (!/^[A-Za-z0-9_.:-]{1,32}$/.test(iface)) return { ok: false, error: `非法接口名：${iface}` };
+    const filter = args.filter;
+    if (filter !== undefined) {
+      if (typeof filter !== "string" || filter.length > 300 || !/^[A-Za-z0-9 .,:/()[\]<>!=&|_+\-*]*$/.test(filter)) {
+        return { ok: false, error: "filter 含非法字符或过长（≤300）" };
+      }
+    }
+    const duration = args.durationSec as number;
+    if (!Number.isInteger(duration) || duration < 1 || duration > 900) {
+      return { ok: false, error: "durationSec 必须是 1..900 的整数" };
+    }
+    const maxPackets = args.maxPackets;
+    if (maxPackets !== undefined) {
+      if (typeof maxPackets !== "number" || !Number.isInteger(maxPackets) || maxPackets < 1 || maxPackets > 200000) {
+        return { ok: false, error: "maxPackets 必须是 1..200000 的整数" };
+      }
+    }
     return { ok: true, args };
   }
   if (action === "network.blockIp" || action === "network.unblockIp") {

@@ -94,6 +94,13 @@ const USAGE = `sysmgr-ctl — sysmgr HTTP API 薄 CLI（SYSMGR_URL=${BASE}）
   sysmgr-ctl allow list [--kind k]               放行登记（listener / login / admin_source）
   sysmgr-ctl allow add --kind k --target t [--purpose '...']
   sysmgr-ctl allow delete <id>
+  sysmgr-ctl capture --iface eth0 [--filter 'tcp port 443'] [--duration 60] [--max-packets n]
+                                                 生成一条抓包提议（需设备签名批准后由助手执行）
+  sysmgr-ctl captures list                       列出抓包记录与状态
+  sysmgr-ctl captures stop <id>                  停止正在进行的抓包
+  sysmgr-ctl captures delete <id>                删除抓包文件与元数据
+  sysmgr-ctl traffic-history [--interface eth0] [--hours 24] [--max-points 240]
+                                                 流量历史与疑似尖峰
   sysmgr-ctl proposals actions                   动作清单与风险分级
   sysmgr-ctl proposals list [--status s] [--limit n]
   sysmgr-ctl proposals get <id>
@@ -183,6 +190,68 @@ async function main(): Promise<void> {
       return;
     }
     throw new Error(`未知 allow 子命令：${sub ?? "(空)"}（支持 list / add / delete）`);
+  }
+
+  if (group === "traffic-history") {
+    const params = new URLSearchParams();
+    if (flags.interface) params.set("interface", flags.interface);
+    if (flags.hours) params.set("hours", flags.hours);
+    if (flags["max-points"]) params.set("maxPoints", flags["max-points"]);
+    const qs = params.toString();
+    const data = await request("GET", `/api/network/traffic/history${qs ? `?${qs}` : ""}`);
+    process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+    return;
+  }
+
+  if (group === "capture") {
+    const iface = flags.iface;
+    if (!iface) throw new Error("缺少 --iface");
+    const id = `cap-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    const args: Record<string, unknown> = {
+      id,
+      iface,
+      durationSec: numberFlag(flags, "duration") ?? 60,
+    };
+    if (flags.filter) args.filter = flags.filter;
+    const maxPackets = numberFlag(flags, "max-packets");
+    if (maxPackets !== undefined) args.maxPackets = maxPackets;
+    const data = await request("POST", "/api/proposals", {
+      action: "network.startCapture",
+      args,
+      facts: [],
+      analysis: flags.note ?? `抓包：${iface}${flags.filter ? ` 过滤 ${flags.filter}` : ""}，时长 ${args.durationSec}s`,
+      rollback: `删除抓包文件 ${id}.pcap（可停止并删除）`,
+      source: flags.source ?? "cli",
+    });
+    process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+    return;
+  }
+
+  if (group === "captures") {
+    const sub = rest[0];
+    if (sub === "list") {
+      const data = await request("GET", "/api/network/captures");
+      process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+      return;
+    }
+    if (sub === "stop") {
+      const id = rest[1];
+      if (!id) throw new Error("缺少抓包 id");
+      const data = await request("POST", "/api/proposals/auto", {
+        action: "network.stopCapture",
+        args: { id },
+      });
+      process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+      return;
+    }
+    if (sub === "delete") {
+      const id = rest[1];
+      if (!id) throw new Error("缺少抓包 id");
+      const data = await request("DELETE", `/api/network/captures/${encodeURIComponent(id)}`);
+      process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+      return;
+    }
+    throw new Error(`未知 captures 子命令：${sub ?? "(空)"}（支持 list / stop / delete）`);
   }
 
   if (group === "proposals") {

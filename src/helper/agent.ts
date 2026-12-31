@@ -4,6 +4,7 @@ import { dirname } from "node:path";
 import { config } from "../core/config.ts";
 import { run } from "../core/exec.ts";
 import { parseAgentRequest, prepare } from "./actions.ts";
+import { runInternalAction } from "./captures.ts";
 import type { AgentReply } from "../core/privileged.ts";
 
 /**
@@ -72,6 +73,18 @@ async function handleLine(line: string): Promise<AgentReply> {
 
   return serialize(async () => {
     const started = Date.now();
+    if ("internal" in prepared) {
+      const reply = await runInternalAction(prepared.action, prepared.args);
+      const elapsed = Date.now() - started;
+      log(`action=${request.action} (internal) args=${JSON.stringify(prepared.args)} code=${reply.code} ${elapsed}ms`);
+      return {
+        ok: reply.ok,
+        code: reply.code,
+        stdout: truncate(reply.stdout),
+        stderr: truncate(reply.stderr),
+        ...(reply.error ? { error: reply.error } : {}),
+      };
+    }
     const result = await run(prepared.bin, prepared.argv, { timeoutMs: prepared.timeoutMs });
     const elapsed = Date.now() - started;
     log(

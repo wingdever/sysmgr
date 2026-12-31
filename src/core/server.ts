@@ -64,7 +64,7 @@ export function startServer(ctx: AppContext): void {
           body,
           db: ctx.db,
         });
-        sendJson(res, result.status ?? 200, result.body);
+        if (!res.writableEnded) sendJson(res, result.status ?? 200, result.body);
       } catch (error) {
         sendJson(res, 500, {
           error: error instanceof Error ? error.message : String(error),

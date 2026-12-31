@@ -4,6 +4,8 @@ import { config } from "../src/core/config.ts";
 import { migrate, openDatabase } from "../src/core/db.ts";
 import * as model from "../src/modules/network/model.ts";
 import * as store from "../src/modules/network/store.ts";
+import * as captures from "../src/modules/network/captures.ts";
+import * as trafficStore from "../src/modules/network/traffic-store.ts";
 import type { PortEntry } from "../src/modules/ports/types.ts";
 
 function freshDb() {
@@ -126,6 +128,47 @@ test("computeInterfaceTraffic：两次采样差分计算速率", () => {
   assert.equal(traffic[0]?.rxRateBps, 4000);
   assert.equal(traffic[0]?.txRateBps, 1920);
   assert.equal(traffic[0]?.operstate, "up");
+});
+
+test("流量历史：采样入库、按窗口聚合与尖峰识别", () => {
+  const { summarizeTraffic, insertTrafficSamples, pruneTrafficSamples, readTrafficRows } = trafficStore;
+  const db = freshDb();
+  const base = 1_700_000_000_000;
+  // 正常情况下 ~1 kbps；中间有一个 80 kbps 尖峰
+  for (let i = 0; i < 10; i += 1) {
+    const rx = i === 5 ? 80_000 : 1_000 + i * 10;
+    insertTrafficSamples(db, base + i * 15_000, [
+      {
+        name: "eth0",
+        rxBytes: i * 1000,
+        txBytes: i * 500,
+        rxPackets: i,
+        txPackets: i,
+        rxRateBps: rx,
+        txRateBps: 500,
+        operstate: "up",
+      },
+    ]);
+  }
+  const rows = readTrafficRows(db, "eth0", base, base + 200_000);
+  assert.equal(rows.length, 10);
+  const history = summarizeTraffic(rows, 10);
+  assert.equal(history.points.length, 10);
+  assert.equal(history.spikes.length, 1);
+  assert.equal(history.spikes[0]?.rxRateBps, 80_000);
+  assert.match(history.spikes[0]?.reason ?? "", /rx/);
+  assert.equal(history.stats.maxRxRateBps, 80_000);
+
+  // 清理早于 cutoff 的采样
+  assert.equal(pruneTrafficSamples(db, base + 60_000), 4);
+  assert.equal(readTrafficRows(db, "eth0", base, base + 200_000).length, 6);
+});
+
+test("抓包 id 校验与生成", () => {
+  const id = captures.newCaptureId();
+  assert.equal(captures.isValidCaptureId(id), true);
+  assert.equal(captures.isValidCaptureId("../etc/passwd"), false);
+  assert.equal(captures.isValidCaptureId("short"), false);
 });
 
 test("006 迁移与放行登记仓储：upsert / 按 kind 列表 / 删除", () => {
