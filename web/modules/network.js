@@ -234,6 +234,7 @@ function startTrafficPolling(host) {
       box.append(el("p", { class: "muted", text: `流量获取失败：${error?.message || error}` }));
     }
   };
-  void tick();
+  // 延后到本轮同步渲染结束（应用外壳完成页面替换）后再取第一次数据
+  setTimeout(tick, 0);
   trafficTimer = setInterval(tick, 3000);
 }

@@ -23,22 +23,41 @@ function setActive(id) {
   }
 }
 
+let currentView = "";
+let showSeq = 0;
+
 async function show(id) {
+  // 点击当前页签不重载，避免无谓闪烁
+  if (id === currentView) {
+    setActive(id);
+    return;
+  }
   setActive(id);
-  clear(panel);
-  panel.append(el("p", { class: "muted", text: "加载中…" }));
+  const seq = ++showSeq;
+  nav.classList.add("loading");
   setStatus("加载中…");
+  // 旧页面保持可见，新页面在离屏节点里完整渲染后再一次性替换，避免闪白与布局跳动
+  const next = document.createElement("div");
+  next.className = "panel-content";
   try {
     const render = await loadView(id);
-    clear(panel);
-    await render(panel);
+    await render(next);
+    if (seq !== showSeq) return;
+    panel.replaceChildren(next);
+    next.classList.add("panel-enter");
+    currentView = id;
     setStatus("就绪");
   } catch (error) {
-    clear(panel);
-    panel.append(
+    if (seq !== showSeq) return;
+    clear(next);
+    next.append(
       el("p", { class: "alert warn", text: `加载失败：${error?.message || error}` }),
     );
+    panel.replaceChildren(next);
+    currentView = id;
     setStatus("出错", true);
+  } finally {
+    if (seq === showSeq) nav.classList.remove("loading");
   }
 }
 

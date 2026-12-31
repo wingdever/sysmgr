@@ -391,3 +391,25 @@ h2 {
 #login-btn:disabled { opacity: .6; cursor: default; }
 #login-error { color: var(--danger); font-size: 13px; min-height: 18px; margin: 0; }
 #login-token:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(59, 111, 242, .12); }
+
+
+/* 页面切换：离屏渲染后一次替换 + 轻淡入；页签下方细进度条，不闪白 */
+.tabs.loading { position: relative; }
+.tabs.loading::after {
+  content: ""; position: absolute; left: 0; bottom: -1px; height: 2px; width: 28%;
+  background: var(--accent); border-radius: 2px; opacity: .75;
+  animation: tab-progress 1s ease-in-out infinite;
+}
+@keyframes tab-progress {
+  0% { transform: translateX(-40%); }
+  100% { transform: translateX(420%); }
+}
+.panel-content.panel-enter { animation: panel-in .16s ease-out; }
+@keyframes panel-in {
+  from { opacity: .35; transform: translateY(3px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .panel-content.panel-enter { animation: none; }
+  .tabs.loading::after { animation: none; }
+}
